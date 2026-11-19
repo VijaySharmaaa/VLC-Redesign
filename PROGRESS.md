@@ -554,3 +554,5 @@ Popover arrow keys, rechecked: **pass**, not a bug. From 1.00×, Down Down moves
 `.7z` `plugins.dat` and `libaribcam_plugin.dll`: **fixed**. Root cause: the build image's wine 11 (`/opt/wine-stable`) has no `winscard.dll`, which the plugin imports, so the cache generator could not load it. The package rule now builds `extras/package/win32/winscard-stub.c` (the six smart-card functions and `g_rgSCardT1Pci`, all unused by the cache generator) into the wine prefix only. Checked: `make package-win-common` printed "generated", `plugins.dat` lists the plugin, the package holds no `winscard.dll`, and the package copied to Windows with its file times loaded the cache with no stale entries.
 
 Still open: auto-hide taskbar, two monitors, OneDrive and Narrator checks remain manual steps.
+
+Setup installer (2026-11-19): `make -C win64 package-win32-exe` in the build image builds `win64/vlc-3.0.25-win64.exe` (41.7 MB, NSIS; it also fetches and builds the stock ActiveX plugin). It contains the stripped Qt plugin and `libaribcam_plugin.dll`, and no `winscard.dll`. It installs to the official VLC folder, replacing an installed VLC; settings in `%APPDATA%lc` are kept.
