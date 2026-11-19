@@ -555,4 +555,4 @@ Popover arrow keys, rechecked: **pass**, not a bug. From 1.00×, Down Down moves
 
 Still open: auto-hide taskbar, two monitors, OneDrive and Narrator checks remain manual steps.
 
-Setup installer (2026-11-19): `make -C win64 package-win32-exe` in the build image builds `win64/vlc-3.0.25-win64.exe` (41.7 MB, NSIS; it also fetches and builds the stock ActiveX plugin). It contains the stripped Qt plugin and `libaribcam_plugin.dll`, and no `winscard.dll`. It installs to the official VLC folder, replacing an installed VLC; settings in `%APPDATA%lc` are kept.
+Setup installer (2026-11-19): `make -C win64 package-win32-exe` in the build image builds `win64/vlc-3.0.25-win64.exe` (41.7 MB, NSIS; it also fetches and builds the stock ActiveX plugin). It contains the stripped Qt plugin and `libaribcam_plugin.dll`, and no `winscard.dll`. It installs to the official VLC folder, replacing an installed VLC; settings in `%APPDATA%\vlc` are kept.
