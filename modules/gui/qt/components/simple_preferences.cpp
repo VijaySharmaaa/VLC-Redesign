@@ -709,6 +709,11 @@ SPrefsPanel::SPrefsPanel( intf_thread_t *_p_intf, QWidget *_parent,
             CONFIG_GENERIC( "sout-x264-preset", StringList, ui.x264Label, presetBox );
             CONFIG_GENERIC( "sout-x264-profile", StringList, ui.x264profileLabel, profileBox );
             CONFIG_GENERIC( "sout-x264-level", String, ui.x264profileLabel, levelBox );
+            /* two fields share each label: a name for each */
+            ui.presetBox->setAccessibleName( qtr( "x264 preset" ) );
+            ui.tuneBox->setAccessibleName( qtr( "x264 tuning" ) );
+            ui.profileBox->setAccessibleName( qtr( "x264 profile" ) );
+            ui.levelBox->setAccessibleName( qtr( "x264 level" ) );
             CONFIG_BOOL( "mkv-preload-local-dir", mkvPreloadBox );
 
             /* Caching */
