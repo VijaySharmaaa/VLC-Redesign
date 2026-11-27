@@ -1206,7 +1206,15 @@ void MainInterface::releaseVideoSlot( bool forced )
     setVideoFullScreen( false );
     hideResumePanel();
 
-    if( stackCentralW->currentWidget() == videoWidget )
+    /* the next item has no video track (its input closed this vout): go
+     * straight to its audio mode, not through the page before the video */
+    input_thread_t *next = THEMIM->getInput();
+    if( stackCentralW->currentWidget() == videoWidget && b_audioModeCheck && next
+     && var_CountChoices( next, "video-es" ) <= 0
+     && ( stackCentralOldWidget == bgWidget
+       || ( isLibraryPage( stackCentralOldWidget ) && !b_browsing ) ) )
+        showTab( audioPage, true );
+    else if( stackCentralW->currentWidget() == videoWidget )
         restoreStackOldWidget( true );
     else if( playlistWidget &&
              playlistWidget->artContainer->currentWidget() == videoWidget )
