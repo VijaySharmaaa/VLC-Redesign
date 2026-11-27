@@ -37,6 +37,7 @@
 #include <vlc_intf_strings.h>                       /* I_PL_ADDF */
 #include <vlc_input_item.h>                         /* input_item_GetDuration */
 
+#include <QAccessibleObject>
 #include <QApplication>
 #include <QBoxLayout>
 #include <QDropEvent>
@@ -44,12 +45,16 @@
 #include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListView>
 #include <QMenu>
 #include <QMimeData>
 #include <QPainter>
 #include <QStyledItemDelegate>
 #include <QToolButton>
 #include <QVariantAnimation>
+
+/* QtWidgets' own factory (qaccessiblewidgetfactory_p.h, not installed) */
+QAccessibleInterface *qAccessibleFactory( const QString &classname, QObject *object );
 
 using namespace RedesignTokens;
 
@@ -170,6 +175,78 @@ void RowDelegate::paint( QPainter *p, const QStyleOptionViewItem &option,
     p->restore();
 }
 
+/* Qt 5.6's list interface with three fixes for screen readers: it answers
+ * its name for every text, so Windows read the name twice (name plus the same
+ * text as its shortcut); it numbers its children over all the model's columns
+ * while QListView's focus and selection events number rows, so those events
+ * named another cell (row 0's duration), which Windows dropped; and it has no
+ * focus child, so Windows took the list, not its current row, as focused. */
+class PlListAccessible : public QAccessibleObject
+{
+public:
+    PlListAccessible( QListView *view, QAccessibleInterface *_qt )
+        : QAccessibleObject( view ), qt( _qt ) {}
+    /* Qt's interface: only its table side has a public destructor */
+    ~PlListAccessible() { delete qt->tableInterface(); }
+
+    QAccessibleInterface *focusChild() const Q_DECL_OVERRIDE
+    {
+        const QListView *view = listView();
+        if( !view->hasFocus() )
+            return NULL;
+        const QModelIndex current = view->currentIndex();
+        if( current.isValid() )
+            return qt->tableInterface()->cellAt( current.row(), current.column() );
+        return const_cast<PlListAccessible *>( this );
+    }
+    QString text( QAccessible::Text t ) const Q_DECL_OVERRIDE
+    {
+        return t == QAccessible::Name || t == QAccessible::Description ? qt->text( t ) : QString();
+    }
+    QWindow *window() const Q_DECL_OVERRIDE { return qt->window(); }
+    QVector<QPair<QAccessibleInterface *, QAccessible::Relation> >
+        relations( QAccessible::Relation match ) const Q_DECL_OVERRIDE { return qt->relations( match ); }
+    QAccessibleInterface *childAt( int x, int y ) const Q_DECL_OVERRIDE { return qt->childAt( x, y ); }
+    QAccessibleInterface *parent() const Q_DECL_OVERRIDE { return qt->parent(); }
+    /* one child per row: the shown column's cell */
+    QAccessibleInterface *child( int row ) const Q_DECL_OVERRIDE
+    {
+        if( row < 0 || row >= childCount() )
+            return NULL;
+        return qt->tableInterface()->cellAt( row, listView()->modelColumn() );
+    }
+    int childCount() const Q_DECL_OVERRIDE
+    {
+        const QListView *view = listView();
+        return view->model() ? view->model()->rowCount( view->rootIndex() ) : 0;
+    }
+    int indexOfChild( const QAccessibleInterface *c ) const Q_DECL_OVERRIDE
+    {
+        QAccessibleInterface *child = const_cast<QAccessibleInterface *>( c );
+        return child && child->tableCellInterface() ? child->tableCellInterface()->rowIndex() : -1;
+    }
+    QRect rect() const Q_DECL_OVERRIDE { return qt->rect(); }
+    QAccessible::Role role() const Q_DECL_OVERRIDE { return qt->role(); }
+    QAccessible::State state() const Q_DECL_OVERRIDE { return qt->state(); }
+    /* the table interface stays Qt's: model changes reach its cell cache */
+    void *interface_cast( QAccessible::InterfaceType t ) Q_DECL_OVERRIDE { return qt->interface_cast( t ); }
+
+private:
+    QListView *listView() const { return static_cast<QListView *>( object() ); }
+    QAccessibleInterface *qt;
+};
+
+QAccessibleInterface *plListFactory( const QString &className, QObject *o )
+{
+    if( className != QLatin1String( "PlListView" ) )
+        return NULL;
+    /* Qt's built-in widget factory (static Qt): the interface to wrap */
+    QAccessibleInterface *qt = qAccessibleFactory( QStringLiteral( "QListView" ), o );
+    if( !qt || !qt->tableInterface() )
+        return qt;
+    return new PlListAccessible( static_cast<QListView *>( o ), qt );
+}
+
 } // namespace
 
 PlaylistPanel::PlaylistPanel( intf_thread_t *_p_intf, QBoxLayout *_dock, QWidget *over )
@@ -261,6 +338,7 @@ PlaylistPanel::PlaylistPanel( intf_thread_t *_p_intf, QBoxLayout *_dock, QWidget
 
     /* Items: PlListView brings the model's drag and drop and keeps Space
      * for the player; uniform rows keep 10,000 items cheap */
+    QAccessible::installFactory( plListFactory );
     view = new PlListView( model, content );
     view->setModel( model );
     view->setItemDelegate( new RowDelegate( p_intf, view ) );
