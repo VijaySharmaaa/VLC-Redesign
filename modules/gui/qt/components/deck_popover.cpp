@@ -351,6 +351,8 @@ QWidget *showTracksPopover( intf_thread_t *p_intf, QAbstractButton *anchor )
     Popover *pop = new Popover( anchor );
     pop->setAccessibleName( qtr( "Audio and subtitle tracks" ) );
     pop->setFixedWidth( t->px( Deck::TracksPopoverW ) );
+    /* its rows act on the input they were built from: a new item closes it */
+    QObject::connect( THEMIM, &MainInputManager::inputChanged, pop, &QWidget::close );
     const QHash<int, QString> details = esDetails( p_input );
 
     QHBoxLayout *columns = new QHBoxLayout( pop );
