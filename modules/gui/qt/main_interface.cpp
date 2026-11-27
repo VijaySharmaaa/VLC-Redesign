@@ -1192,8 +1192,13 @@ void MainInterface::getVideoSlot( struct vout_window_t *p_wnd,
     {
         setVideoFullScreen( fullscreen );
 
-        /* Consider the video active now */
-        showVideo();
+        /* Consider the video active now, but as for audio mode Preferences
+         * and a library page browsed during playback stay: the video plays
+         * in the now-playing bar (placeVideo), which minimal view hides */
+        QWidget *current = stackCentralW->currentWidget();
+        if( b_minimalView || !( current == sidebar->page( Sidebar::Preferences )
+                                || ( isLibraryPage( current ) && b_browsing ) ) )
+            showVideo();
 
         /* Ask videoWidget to resize correctly, if we are in normal mode */
         if( b_autoresize ) {
@@ -1825,6 +1830,10 @@ QWidget *MainInterface::backTarget( QWidget *page ) const
     if( !page || ( page == videoWidget && !im->hasVideo() )
      || ( ( page == audioPage || page == bgWidget ) && !im->hasInput() ) )
         return sidebar->page( Sidebar::Home );
+    /* a video came while away (getVideoSlot kept the page): audio mode
+     * never shows a video item */
+    if( page == audioPage && videoWidget && im->hasVideo() )
+        return videoWidget;
     return page;
 }
 
