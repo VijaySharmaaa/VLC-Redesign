@@ -78,11 +78,14 @@ SeekSlider::SeekSlider( intf_thread_t *p_intf, Qt::Orientation q, QWidget *_pare
 
     /* Properties */
     setRange( MIN_SLIDER_VALUE, MAX_SLIDER_VALUE );
-    setSingleStep( 2 );
-    setPageStep( 10 );
+    /* keys on the focused bar: 1 % and 10 %, as the mini player's bar */
+    setSingleStep( MAX_SLIDER_VALUE / 100 );
+    setPageStep( MAX_SLIDER_VALUE / 10 );
     setMouseTracking( true );
     setTracking( true );
-    setFocusPolicy( Qt::NoFocus );
+    /* DESIGN_SPEC 11: a Tab stop; Tab only, so a click leaves the arrow
+     * keys to the player's hotkeys */
+    setFocusPolicy( Qt::TabFocus );
     setAccessibleName( qtr( "Seek" ) );
 
     /* Use the new/classic style. High enough for the hovered knob and its
@@ -128,6 +131,11 @@ SeekSlider::SeekSlider( intf_thread_t *p_intf, Qt::Orientation q, QWidget *_pare
 
     connect( MainInputManager::getInstance(), &MainInputManager::inputChanged, this, &SeekSlider::inputUpdated );
     connect( this, &SeekSlider::sliderMoved, this, &SeekSlider::startSeekTimer );
+    /* keys: sliderPosition holds the new value already */
+    connect( this, &QAbstractSlider::actionTriggered, this, [this]( int action ) {
+        if( action != SliderMove )
+            emit sliderDragged( sliderPosition() / static_cast<float>( maximum() ) );
+    } );
     connect( seekLimitTimer, &QTimer::timeout, this, &SeekSlider::updatePos );
     connect( startAnimLoadingTimer, &QTimer::timeout, this, &SeekSlider::startAnimLoading );
     mTimeTooltip->installEventFilter( this );
@@ -455,6 +463,11 @@ void SeekSlider::paintEvent( QPaintEvent *ev )
     }
     else
         QSlider::paintEvent( ev );
+    if( Theme::showsFocus( this ) )
+    {
+        QPainter painter( this );
+        Theme::paintFocusRing( &painter, rect(), Theme::instance()->metric( Theme::RadiusSm ) );
+    }
 }
 
 void SeekSlider::hideEvent( QHideEvent * )
