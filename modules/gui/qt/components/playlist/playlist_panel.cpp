@@ -86,15 +86,17 @@ void RowDelegate::paint( QPainter *p, const QStyleOptionViewItem &option,
     p->save();
     p->setRenderHint( QPainter::Antialiasing );
     p->setPen( Qt::NoPen );
-    if( current )
-    {
-        p->setBrush( t->color( Theme::AccentTint12 ) );
-        p->drawRoundedRect( r, radius, radius );
-    }
+    /* one fill: the selection or hover ink, else the current row's tint;
+     * stacked, the accent title and the muted text fell below 4.5:1 */
     if( option.state & ( QStyle::State_Selected | QStyle::State_MouseOver ) )
     {
         p->setBrush( t->ink( ( option.state & QStyle::State_Selected ) ? InkAlpha::OpenFill
                                                                       : InkAlpha::Hairline ) );
+        p->drawRoundedRect( r, radius, radius );
+    }
+    else if( current )
+    {
+        p->setBrush( t->color( Theme::AccentTint12 ) );
         p->drawRoundedRect( r, radius, radius );
     }
     if( ( option.state & QStyle::State_HasFocus ) && Theme::showsFocus( option.widget ) )
@@ -119,8 +121,8 @@ void RowDelegate::paint( QPainter *p, const QStyleOptionViewItem &option,
         QFont numFont = t->font( Theme::Meta );
         numFont.setWeight( QFont::Medium );
         p->setFont( numFont );
-        /* Dim is decoration only; on the selected fill the number must read */
-        p->setPen( t->color( ( option.state & QStyle::State_Selected ) ? Theme::Mute : Theme::Dim ) );
+        /* not Dim: 4.36:1 on the light panel, less on the hover fill */
+        p->setPen( t->color( Theme::Mute ) );
         p->drawText( QStyle::visualRect( dir, r, numRect ), Qt::AlignCenter,
                      QString::number( index.row() + 1 ) );
     }
