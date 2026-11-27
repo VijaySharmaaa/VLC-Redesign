@@ -222,7 +222,9 @@ void RecentsMRL::setTime( const QString &mrl, const int64_t time,
     if( i_index != -1 )
     {
         times[i_index] = QString::number( time == Ended ? int64_t( Ended ) : time / 1000 );
-        lengths[i_index] = QString::number( qMax<int64_t>( length / 1000, 0 ) );
+        /* an input that failed to open has no length: keep the known one */
+        if( length > 0 )
+            lengths[i_index] = QString::number( length / 1000 );
         dates[i_index] = QDateTime::currentDateTimeUtc().toString( Qt::ISODate );
         emit changed();
     }
