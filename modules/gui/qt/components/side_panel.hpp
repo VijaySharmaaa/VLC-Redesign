@@ -62,6 +62,7 @@ protected:
 private:
     void setShownWidth( int );
     void place();
+    int sheetLeft() const;
 
     OverlayHost *host;
     int fullWidth;

@@ -101,10 +101,14 @@ void SidePanel::slideIn()
 void SidePanel::setShownWidth( int w )
 {
     shownWidth = w;
-    if( drawer )
-        place();
-    else
+    if( !drawer )
         setFixedWidth( w );
+    else
+    {
+        place();
+        content->move( sheetLeft(), 0 );
+        update();
+    }
 }
 
 int SidePanel::shadowWidth() const
@@ -112,22 +116,31 @@ int SidePanel::shadowWidth() const
     return drawer ? Theme::instance()->px( Playlist::DrawerShadow ) : 0;
 }
 
-/* The drawer: over the right of the target, the shadow to its left */
+/* The drawer: over the right of the target, the shadow to its left. It
+ * keeps its full size while it slides, the sheet moving inside it: a
+ * translucent window resized on every step showed its last picture at the
+ * new size, with a black strip, until it was painted again. */
 void SidePanel::place()
 {
     if( !drawer )
         return;
     const QRect target = host->targetRect();
-    const int w = shownWidth + shadowWidth();
+    const int w = fullWidth + shadowWidth();
     /* shortcut: always on the right, as in a left-to-right layout; mirror
      * it with the dock once right-to-left layouts are checked */
     setGeometry( target.right() + 1 - w, target.top(), w, target.height() );
 }
 
+/* the sheet's left edge: docked, the panel is only as wide as it shows */
+int SidePanel::sheetLeft() const
+{
+    return drawer ? width() - shownWidth : 0;
+}
+
 void SidePanel::resizeEvent( QResizeEvent * )
 {
     if( dock )
-        content->setGeometry( shadowWidth(), 0, fullWidth, height() );
+        content->setGeometry( sheetLeft(), 0, fullWidth, height() );
 }
 
 void SidePanel::paintSheet( QPainter &p, const QRect &sheet )
@@ -140,16 +153,17 @@ void SidePanel::paintEvent( QPaintEvent * )
     Theme *t = Theme::instance();
     QPainter p( this );
     const int s = shadowWidth();
+    const int x = sheetLeft();
     if( s )
     {
         /* shortcut: a linear ramp for the prototype's 50 px blur */
-        QLinearGradient ramp( 0, 0, s, 0 );
+        QLinearGradient ramp( x - s, 0, x, 0 );
         ramp.setColorAt( 0, Qt::transparent );
         ramp.setColorAt( 1, QColor::fromRgba( Playlist::DrawerShadowColor ) );
-        p.fillRect( 0, 0, s, height(), ramp );
+        p.fillRect( x - s, 0, s, height(), ramp );
     }
-    paintSheet( p, QRect( s, 0, width() - s, height() ) );
+    paintSheet( p, QRect( x, 0, width() - x, height() ) );
     /* the hairline towards the content */
     if( dock )
-        p.fillRect( s, 0, Size::Hairline, height(), t->ink( InkAlpha::Divider ) );
+        p.fillRect( x, 0, Size::Hairline, height(), t->ink( InkAlpha::Divider ) );
 }

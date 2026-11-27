@@ -337,8 +337,10 @@ void PlaylistPanel::setOpen( bool open )
         return;
     }
     updateCount();
-    slideIn();
+    /* after show(): the first one builds the window, which took longer
+     * than the slide, so the slide had ended by the first frame */
     show();
+    slideIn();
     view->scrollTo( model->currentIndex() );
     if( drawer )
     {
