@@ -443,6 +443,10 @@ void ExtendedDialog::showEvent( QShowEvent *e )
     /* back from a minimised window: no slide, the focus stays */
     if( !dock || e->spontaneous() )
         return;
+    /* where the keys go back to: the deck's Effects button only when
+     * Tab took them there (it takes no focus from a click) */
+    if( !isAncestorOf( QApplication::focusWidget() ) )
+        focusBefore = QApplication::focusWidget();
     slideIn();
     if( drawer )
     {
@@ -457,8 +461,18 @@ void ExtendedDialog::hideEvent( QHideEvent *e )
 {
     QWidget::hideEvent( e );
     /* a minimised main window hides the sheet too: it stays open */
-    if( !e->spontaneous() )
-        THEDP->setPanelShown( EXTENDED_ACTION, false );
+    if( e->spontaneous() )
+        return;
+    THEDP->setPanelShown( EXTENDED_ACTION, false );
+    /* else Qt passes the focus on to the next deck button, which then
+     * takes the arrow keys from the player (Esc, Ctrl+E and the X alike) */
+    if( dock && isAncestorOf( QApplication::focusWidget() ) )
+    {
+        QWidget *to = focusBefore && focusBefore->isVisible()
+                    ? focusBefore.data() : dockParent->window();
+        to->window()->activateWindow();
+        to->setFocus( Qt::OtherFocusReason );
+    }
 }
 
 void ExtendedDialog::setBreakpoint( BreakpointWatcher::Size bp )
@@ -514,20 +528,7 @@ void ExtendedDialog::keyPressEvent( QKeyEvent *e )
     }
     case Qt::Key_Escape:
     {
-        hide();
-        /* back to the deck's Effects button the keyboard came from */
-        MainInterface *p_mi = p_intf->p_sys->p_mi;
-        if( !p_mi )
-            return;
-        foreach( QAbstractButton *b, p_mi->findChildren<QAbstractButton *>( "effectsButton" ) )
-        {
-            if( b->isVisible() )
-            {
-                b->window()->activateWindow();
-                b->setFocus( Qt::OtherFocusReason );
-                break;
-            }
-        }
+        hide();   /* hideEvent gives the keys back */
         return;
     }
     }

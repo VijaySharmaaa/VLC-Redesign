@@ -31,6 +31,8 @@
 #include "util/breakpoints.hpp"
 #include "util/singleton.hpp"
 
+#include <QPointer>
+
 class QPushButton;
 class QTabWidget;
 class QToolButton;
@@ -87,6 +89,8 @@ private:
     QHBoxLayout *head;
     QPushButton *m_applyButton;
     QHash<QString, QVariant> m_hashConfigs[2];
+    /* the focus before the sheet opened, which gets it back */
+    QPointer<QWidget> focusBefore;
 private slots:
     void changedItem( int );
     void currentTabChanged( int );

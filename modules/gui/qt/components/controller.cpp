@@ -450,7 +450,6 @@ QWidget *AbstractController::createWidget( buttonType_e button, int options )
     case EXTENDED_BUTTON:{
         NORMAL_BUTTON( EXTENDED );
         followPanel( EXTENDEDButton, EXTENDED_ACTION );
-        EXTENDEDButton->setObjectName( "effectsButton" ); /* the sheet's Esc returns here */
         }
         break;
     case PLAYLIST_BUTTON:{
