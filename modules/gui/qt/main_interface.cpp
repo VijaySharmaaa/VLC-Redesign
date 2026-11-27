@@ -2611,6 +2611,13 @@ void MainInterface::emitBoss()
 void MainInterface::setBoss()
 {
     THEMIM->pause();
+    /* the mini player stands in for this window: it goes too, and the
+     * window (the way back) has the video again */
+    if( isMiniPlayerVisible() )
+    {
+        miniPlayer->hide();
+        emit miniPlayerToggled( false );
+    }
     if( sysTray )
     {
         hide();
