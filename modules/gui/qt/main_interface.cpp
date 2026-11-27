@@ -1071,9 +1071,11 @@ inline void MainInterface::showTab( QWidget *widget, bool video_closing )
 
     QWidget *leaving = stackCentralW->currentWidget();
     /* Preferences is a detour with its own way back (Sidebar::returnTo):
-     * never the page a stopping video returns to, nor what it replaces */
+     * never the page a stopping video returns to, nor what it replaces.
+     * Audio mode shows an input, not a page to go back to: a video after
+     * it returns where the playback started */
     QWidget *prefs = sidebar->page( Sidebar::Preferences );
-    if( leaving != prefs && widget != prefs )
+    if( leaving != prefs && widget != prefs && leaving != audioPage )
         stackCentralOldWidget = leaving;
     if( !isFullScreen() )
         stackWidgetsSizes[leaving] = stackAreaSize();
@@ -1228,11 +1230,16 @@ void MainInterface::releaseVideoSlot( bool forced )
     /* the next item has no video track (its input closed this vout): go
      * straight to its audio mode, not through the page before the video */
     input_thread_t *next = THEMIM->getInput();
+    QWidget *start = bgWidget;
     if( stackCentralW->currentWidget() == videoWidget && b_audioModeCheck && next
      && var_CountChoices( next, "video-es" ) <= 0
      && ( stackCentralOldWidget == bgWidget
        || ( isLibraryPage( stackCentralOldWidget ) && !b_browsing ) ) )
+    {
+        /* the playback goes on: keep where it started for its end */
+        start = stackCentralOldWidget;
         showTab( audioPage, true );
+    }
     else if( stackCentralW->currentWidget() == videoWidget )
         restoreStackOldWidget( true );
     else if( playlistWidget &&
@@ -1243,7 +1250,7 @@ void MainInterface::releaseVideoSlot( bool forced )
     }
 
     /* We don't want to have a blank video to popup */
-    stackCentralOldWidget = bgWidget;
+    stackCentralOldWidget = start;
 }
 
 // The provided size is in physical pixels, coming from the core.
