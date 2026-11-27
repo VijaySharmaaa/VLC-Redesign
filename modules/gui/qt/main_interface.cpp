@@ -1835,11 +1835,32 @@ void MainInterface::updateNowPlayingBar()
     centralWidget()->layout()->activate();
 }
 
-/* The bar's expand: the video when there is one, else audio mode */
+/* The bar's expand: the video when there is one, the player for a video
+ * that ended (the bar keeps its item), else audio mode */
 void MainInterface::showNowPlaying()
 {
     if( videoWidget && THEMIM->getIM()->hasVideo() )
+    {
         showVideo();
+        return;
+    }
+    bool endedVideo = false;
+    if( !THEMIM->getIM()->hasInput() )
+    {
+        playlist_Lock( THEPL );
+        playlist_item_t *last = playlist_CurrentPlayingItem( THEPL );
+        if( last )
+        {
+            input_item_t *item = last->p_input;
+            vlc_mutex_lock( &item->lock );
+            for( int i = 0; i < item->i_es && !endedVideo; i++ )
+                endedVideo = item->es[i]->i_cat == VIDEO_ES;
+            vlc_mutex_unlock( &item->lock );
+        }
+        playlist_Unlock( THEPL );
+    }
+    if( endedVideo )
+        showTab( bgWidget );
     else
         showTab( audioPage );
 }
