@@ -440,9 +440,13 @@ MainInterface::MainInterface( intf_thread_t *_p_intf, bool customFrame ) : QVLCM
         togglePlaylist();
 
     /* Before the restore and the show: a minimum set later resizes a
-     * maximised window to it, a fake maximise */
+     * maximised window to it, a fake maximise. With no saved geometry
+     * the window opens at the normal view's minimum, minimal view too
+     * (its own minimum is 80 px wide) */
+    computeMinimumSize( false );
+    const QSize defSize = minimumSize();
     computeMinimumSize( b_minimalView );
-    QVLCTools::restoreWidgetPosition( settings, this, minimumSize() );
+    QVLCTools::restoreWidgetPosition( settings, this, defSize );
     /* P6-6: the theme takes the scale of the screen the window is on */
     winId();
     connect( windowHandle(), &QWindow::screenChanged, this, [this]() { followScreen(); } );
