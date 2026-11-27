@@ -1417,6 +1417,11 @@ QFrame[role="prefsRow"], QFrame[role="prefsRowNext"] { background: transparent; 
 QFrame[role="prefsRowNext"] { border-top: 1px solid @prefsRowLine@; }
 /* the select height less the combo's 1 px border and 1 px margin, each side */
 PrefsPage QComboBox { min-height: @prefsSelectInner@px; }
+/* Media information, Codec and Statistics (2.1.4 / 2.1.5): the delegate
+   draws the cards on the pane; the ring only for the keys */
+QTreeView[role="infoCards"] { background: transparent; border: @ring@px solid transparent; padding: 0; }
+QTreeView[role="infoCards"][keyFocus="true"]:focus { border-color: @focusRing@; border-radius: @radiusSm@px; }
+QTreeView[role="infoCards"]::item, QTreeView[role="infoCards"]::item:hover { background: transparent; }
 )QSS";
 
     const Palette &p = palette();

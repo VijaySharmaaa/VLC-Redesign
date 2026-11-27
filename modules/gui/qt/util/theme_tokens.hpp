@@ -571,4 +571,17 @@ namespace RedesignTokens
     }
 }
 
+/* round 8 */
+namespace RedesignTokens
+{
+    namespace Dialogs
+    {
+        /* Media information, Codec and Statistics (2.1.4 / 2.1.5; the
+         * prototype markup): a group's overline heading, then a card of key /
+         * value rows with a hairline between them */
+        static const int InfoKeyW = 170, InfoKeyGap = 12, InfoRowPadX = 12, InfoRowPadY = 8;
+        static const int InfoGroupGap = 16, InfoHeadingBelow = 6;
+    }
+}
+
 #endif

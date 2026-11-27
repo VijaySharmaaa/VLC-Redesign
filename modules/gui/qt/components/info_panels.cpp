@@ -49,6 +49,9 @@
 #include <QLabel>
 #include <QTextEdit>
 #include <QRegularExpression>
+#include <QPainter>
+#include <QPainterPath>
+#include <QStyledItemDelegate>
 
 /************************************************************************
  * Single panels
@@ -475,6 +478,103 @@ void ExtraMetaPanel::clear()
     extraMeta->clear();
 }
 
+/* 2.1.4 / 2.1.5: a top-level item is an overline heading, its children the
+ * rows of a card under it, with a hairline between them. Each cell draws its
+ * part of the row's card, so the tree keeps its columns and keyboard for
+ * screen readers; the key column fits its widest key, at least InfoKeyW. */
+class InfoCardDelegate : public QStyledItemDelegate
+{
+public:
+    explicit InfoCardDelegate( QObject *parent ) : QStyledItemDelegate( parent ) {}
+
+    void paint( QPainter *p, const QStyleOptionViewItem &option,
+                const QModelIndex &index ) const override
+    {
+        using namespace RedesignTokens;
+        const Theme *t = Theme::instance();
+        const QRect cell = option.rect;
+        const Qt::LayoutDirection dir = option.direction;
+        p->save();
+        if( !index.parent().isValid() )
+        {
+            p->setFont( t->font( Theme::Overline ) );
+            p->setPen( t->color( Theme::Dim ) );
+            p->drawText( cell.adjusted( 0, 0, 0, -t->px( Dialogs::InfoHeadingBelow ) ),
+                         QStyle::visualAlignment( dir, Qt::AlignLeading | Qt::AlignBottom )
+                         | Qt::TextSingleLine, index.data().toString() );
+            p->restore();
+            return;
+        }
+        const QAbstractItemView *view = qobject_cast<const QAbstractItemView *>( option.widget );
+        const QRect area = view ? view->viewport()->rect() : cell;
+        const bool first = index.row() == 0;
+        const bool last = index.row() == index.model()->rowCount( index.parent() ) - 1;
+        const int radius = t->px( Size::RadiusLg );
+        /* the whole row's card, its rounded ends past the cell unless first
+         * or last, clipped to this cell */
+        QRectF card( area.left(), cell.top(), area.width(), cell.height() );
+        card.adjust( .5, first ? .5 : -radius, -.5, last ? -.5 : radius );
+        QPainterPath path;
+        path.addRoundedRect( card, radius, radius );
+        p->setClipRect( cell );
+        p->setRenderHint( QPainter::Antialiasing );
+        p->setPen( QPen( t->ink( InkAlpha::Divider ), Size::Hairline ) );
+        p->setBrush( t->color( Theme::Raised ) );
+        p->drawPath( path );
+        if( !first )
+        {
+            p->setPen( QPen( t->ink( InkAlpha::Hairline ), Size::Hairline ) );
+            p->drawLine( QPointF( card.left(), cell.top() + .5 ),
+                         QPointF( card.right(), cell.top() + .5 ) );
+        }
+        /* the key after the card's inset, the value after the key's gap */
+        const int padX = t->px( Dialogs::InfoRowPadX );
+        const bool key = index.column() == 0;
+        const QRect text = QStyle::visualRect( dir, cell,
+                cell.adjusted( key ? padX : 0, 0, key ? -t->px( Dialogs::InfoKeyGap ) : -padX, 0 ) );
+        p->setFont( t->font( Theme::Body ) );
+        p->setPen( t->color( key ? Theme::Mute : Theme::Text ) );
+        p->drawText( text, QStyle::visualAlignment( dir, Qt::AlignLeading | Qt::AlignVCenter ),
+                     p->fontMetrics().elidedText( index.data().toString(), Qt::ElideRight,
+                                                  text.width() ) );
+        p->restore();
+    }
+
+    QSize sizeHint( const QStyleOptionViewItem &, const QModelIndex &index ) const override
+    {
+        using namespace RedesignTokens;
+        const Theme *t = Theme::instance();
+        if( !index.parent().isValid() )   /* spans the row: no width for the key column */
+            return QSize( 0, ( index.row() ? t->px( Dialogs::InfoGroupGap ) : 0 )
+                             + QFontMetrics( t->font( Theme::Overline ) ).height()
+                             + t->px( Dialogs::InfoHeadingBelow ) );
+        const QFontMetrics fm( t->font( Theme::Body ) );
+        const int textW = fm.width( index.data().toString() );
+        const int w = index.column() == 0
+                    ? t->px( Dialogs::InfoRowPadX ) + t->px( Dialogs::InfoKeyGap )
+                      + qMax( t->px( Dialogs::InfoKeyW ), textW )
+                    : textW + t->px( Dialogs::InfoRowPadX );
+        /* the bitrate graph's row asks for its own height */
+        return QSize( w, qMax( fm.height() + 2 * t->px( Dialogs::InfoRowPadY ),
+                               index.data( Qt::SizeHintRole ).toSize().height() ) );
+    }
+};
+
+/* The Codec and Statistics trees: cards of rows, no header, decoration,
+ * indentation or selection */
+static void setupInfoCards( QTreeWidget *tree )
+{
+    tree->setProperty( "role", "infoCards" );
+    tree->setColumnCount( 2 );
+    tree->setHeaderHidden( true );
+    tree->header()->setSectionResizeMode( 0, QHeaderView::ResizeToContents );
+    tree->setRootIsDecorated( false );
+    tree->setItemsExpandable( false );
+    tree->setIndentation( 0 );
+    tree->setSelectionMode( QAbstractItemView::NoSelection );
+    tree->setItemDelegate( new InfoCardDelegate( tree ) );
+}
+
 /**
  * Third panel - Stream info
  * Display all codecs and muxers info that we could gather.
@@ -483,22 +583,15 @@ InfoPanel::InfoPanel( QWidget *parent ) : QWidget( parent )
 {
      QGridLayout *layout = new QGridLayout(this);
 
-     QLabel *topLabel = new QLabel( qtr( "Information about what your media or"
+     /* 2.1.4: a card of key / value rows under each "STREAM 0 · VIDEO" */
+     InfoTree = new QTreeWidget(this);
+     setupInfoCards( InfoTree );
+     InfoTree->setAccessibleName( qtr( "Codec" ) );
+     /* the stock help line, for screen readers only (2.1.4 shows none) */
+     InfoTree->setAccessibleDescription( qtr( "Information about what your media or"
               " stream is made of.\nMuxer, Audio and Video Codecs, Subtitles "
               "are shown." ) );
-     topLabel->setWordWrap( true );
-     layout->addWidget( topLabel, 0, 0 );
-
-     /* 2.1.4: a key / value grid under "STREAM 0 · VIDEO" headings */
-     InfoTree = new QTreeWidget(this);
-     InfoTree->setColumnCount( 2 );
-     InfoTree->header()->hide();
-     InfoTree->header()->setSectionResizeMode( 0, QHeaderView::ResizeToContents );
-     InfoTree->setRootIsDecorated( false );
-     InfoTree->setItemsExpandable( false );
-     InfoTree->setSelectionMode( QAbstractItemView::NoSelection );
-     InfoTree->setAccessibleName( qtr( "Codec" ) );
-     layout->addWidget(InfoTree, 1, 0 );
+     layout->addWidget(InfoTree, 0, 0 );
 }
 
 /**
@@ -513,9 +606,6 @@ void InfoPanel::update( input_item_t *p_item)
     }
 
     InfoTree->clear();
-    Theme *t = Theme::instance();
-    const QFont overline = t->font( Theme::Overline );
-    const QColor mute = t->color( Theme::Mute );
     /* the core names the type with the same catalogue: _("Type") */
     const QString typeKey = qtr( "Type" );
 
@@ -528,8 +618,6 @@ void InfoPanel::update( input_item_t *p_item)
         QTreeWidgetItem *current_item = new QTreeWidgetItem();
         InfoTree->addTopLevelItem( current_item );
         current_item->setFirstColumnSpanned( true );
-        current_item->setFont( 0, overline );
-        current_item->setForeground( 0, mute );
 
         for( int j = 0 ; j < cat->i_infos ; j++ )
         {
@@ -539,7 +627,6 @@ void InfoPanel::update( input_item_t *p_item)
                 heading += QString::fromUtf8( " \xC2\xB7 " ) + value;   /* middle dot */
             QTreeWidgetItem *child_item = new QTreeWidgetItem();
             child_item->setText( 0, name );
-            child_item->setForeground( 0, mute );
             child_item->setText( 1, value );
             current_item->addChild(child_item);
         }
@@ -569,44 +656,53 @@ void InfoPanel::saveCodecsInfo()
  * Fourth Panel - Stats
  * Displays the Statistics for reading/displaying in a tree
  */
+/* A statistic's value and its unit in one column (2.1.5) */
+static void setStat( QTreeWidgetItem *item, const QString &value )
+{
+    const QString unit = item->data( 1, Qt::UserRole ).toString();
+    item->setText( 1, unit.isEmpty() || value.isEmpty() ? value : value + ' ' + unit );
+}
+
 InputStatsPanel::InputStatsPanel( QWidget *parent ): QWidget( parent )
 {
      QVBoxLayout *layout = new QVBoxLayout(this);
 
-     QLabel *topLabel = new QLabel( qtr( "Current"
-                 " media / stream " "statistics") );
-     topLabel->setWordWrap( true );
-     layout->addWidget( topLabel, 0 );
-
      StatsTree = new QTreeWidget(this);
-     StatsTree->setColumnCount( 3 );
-     StatsTree->setHeaderHidden( true );
+     setupInfoCards( StatsTree );
+     StatsTree->setAccessibleName( qtr( "Statistics" ) );
+     /* the stock help line, for screen readers only (2.1.5 shows none) */
+     StatsTree->setAccessibleDescription( qtr( "Current"
+                 " media / stream " "statistics") );
 
+/* 2.1.5: the unit follows the value ("7 488 frames"), see update() */
 #define CREATE_TREE_ITEM( itemName, itemText, itemValue, unit ) {              \
-    itemName =                                                                 \
-      new QTreeWidgetItem((QStringList () << itemText << itemValue << unit )); \
-    itemName->setTextAlignment( 1 , Qt::AlignRight ) ; }
+    itemName = new QTreeWidgetItem( QStringList() << itemText );               \
+    itemName->setData( 1, Qt::UserRole, QString( unit ) );                     \
+    setStat( itemName, itemValue ); }
 
 #define CREATE_CATEGORY( catName, itemText ) {                           \
     CREATE_TREE_ITEM( catName, itemText , "", "" );                      \
-    catName->setExpanded( true );                                        \
-    StatsTree->addTopLevelItem( catName );    }
+    StatsTree->addTopLevelItem( catName );                               \
+    catName->setFirstColumnSpanned( true );                              \
+    catName->setExpanded( true );    }
 
 #define CREATE_AND_ADD_TO_CAT( itemName, itemText, itemValue, catName, unit ){ \
     CREATE_TREE_ITEM( itemName, itemText, itemValue, unit );                   \
     catName->addChild( itemName ); }
 
-    /* Create the main categories */
-    CREATE_CATEGORY( audio, qtr("Audio") );
-    CREATE_CATEGORY( video, qtr("Video") );
+    /* Create the main categories, the input first (2.1.5) */
     CREATE_CATEGORY( input, qtr("Input/Read") );
+    CREATE_CATEGORY( video, qtr("Video") );
+    CREATE_CATEGORY( audio, qtr("Audio") );
 
     CREATE_AND_ADD_TO_CAT( read_media_stat, qtr("Media data size"),
                            "0", input , "KiB" );
     CREATE_AND_ADD_TO_CAT( input_bitrate_stat, qtr("Input bitrate"),
                            "0", input, "kb/s" );
+    /* a row of the card under the bitrate (a grandchild would need a
+     * disclosure triangle) */
     input_bitrate_graph = new QTreeWidgetItem();
-    input_bitrate_stat->addChild( input_bitrate_graph );
+    input->addChild( input_bitrate_graph );
     CREATE_AND_ADD_TO_CAT( demuxed_stat, qtr("Demuxed data size"), "0", input, "KiB") ;
     CREATE_AND_ADD_TO_CAT( stream_bitrate_stat, qtr("Content bitrate"),
                            "0", input, "kb/s" );
@@ -636,9 +732,6 @@ InputStatsPanel::InputStatsPanel( QWidget *parent ): QWidget( parent )
     video->setExpanded( true );
     audio->setExpanded( true );
 
-    StatsTree->resizeColumnToContents( 0 );
-    StatsTree->setColumnWidth( 1 , 200 );
-
     layout->addWidget(StatsTree, 4 );
 
     statsView = new VLCStatsView( this );
@@ -650,8 +743,17 @@ InputStatsPanel::InputStatsPanel( QWidget *parent ): QWidget( parent )
             .arg( Theme::instance()->color( Theme::Accent ).name() )
             .arg( qtr("Last 60 seconds") )
             .arg( qtr("Overall") );
-    StatsTree->setItemWidget( input_bitrate_graph, 0, new QLabel( graphlabel ) );
-    StatsTree->setItemWidget( input_bitrate_graph, 1, statsView );
+    /* inside the card's inset, as the rows' text */
+    const int padX = Theme::instance()->px( RedesignTokens::Dialogs::InfoRowPadX );
+    const int padY = Theme::instance()->px( RedesignTokens::Dialogs::InfoRowPadY );
+    QLabel *graphLabel = new QLabel( graphlabel );
+    graphLabel->setContentsMargins( padX, padY, 0, padY );
+    QWidget *graph = new QWidget;
+    QHBoxLayout *graphLayout = new QHBoxLayout( graph );
+    graphLayout->setContentsMargins( 0, padY, padX, padY );
+    graphLayout->addWidget( statsView );
+    StatsTree->setItemWidget( input_bitrate_graph, 0, graphLabel );
+    StatsTree->setItemWidget( input_bitrate_graph, 1, graph );
 }
 
 void InputStatsPanel::hideEvent( QHideEvent * event )
@@ -675,10 +777,10 @@ void InputStatsPanel::update( input_item_t *p_item )
     vlc_mutex_lock( &p_item->p_stats->lock );
 
 #define UPDATE_INT( widget, calc... ) \
-    { widget->setText( 1, QString::number( (qulonglong)calc ) ); }
+    setStat( widget, QString::number( (qulonglong)calc ) )
 
 #define UPDATE_FLOAT( widget, calc ) \
-    widget->setText( 1 , QString().setNum(calc, 'f', 0).leftJustified(6) )
+    setStat( widget, QString().setNum(calc, 'f', 0) )
 
     UPDATE_INT( read_media_stat, (p_item->p_stats->i_read_bytes / 1024 ) );
     UPDATE_FLOAT( input_bitrate_stat,  (float)(p_item->p_stats->f_input_bitrate *  8000 ));

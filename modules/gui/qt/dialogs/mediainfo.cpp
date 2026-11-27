@@ -49,10 +49,8 @@ MediaInfoDialog::MediaInfoDialog( intf_thread_t *_p_intf,
 {
     isMainInputInfo = ( p_item == NULL );
 
-    if ( isMainInputInfo )
-        setWindowTitle( qtr( "Current Media Information" ) );
-    else
-        setWindowTitle( qtr( "Media Information" ) );
+    /* one title for the current media and a playlist item (2.1.4) */
+    setWindowTitle( qtr( "Media Information" ) );
     setWindowRole( "vlc-media-info" );
 
     /* a sheet: Close only (2.1.3) */
