@@ -83,6 +83,22 @@ QScrollArea *scrolled( QWidget *page )
     return area;
 }
 
+/* The sub-pages' tab widget: asPages() hides its bar, which Qt 5.6 still
+ * counts in the size hints (it leaves out only an auto-hidden one): the
+ * pages scrolled for the bar's height with every control in view */
+class SheetPages : public QTabWidget
+{
+public:
+    QSize sizeHint() const Q_DECL_OVERRIDE
+    {
+        return QTabWidget::sizeHint() - QSize( 0, tabBar()->sizeHint().height() );
+    }
+    QSize minimumSizeHint() const Q_DECL_OVERRIDE
+    {
+        return QTabWidget::minimumSizeHint() - QSize( 0, tabBar()->minimumSizeHint().height() );
+    }
+};
+
 /* Sub-pages are reached from "More": no tab bar, and only the page shown
  * counts for the size, or the Essential page would scroll as long as the
  * Colors one */
@@ -258,7 +274,7 @@ ExtendedDialog::ExtendedDialog( intf_thread_t *_p_intf )
     mainTabW->setElideMode( Qt::ElideRight );
 
     /* AUDIO effects */
-    audioTab = new QTabWidget;
+    audioTab = new SheetPages;
 
     equal = new Equalizer( p_intf, audioTab );
     connect( equal, &Equalizer::configChanged, this, &ExtendedDialog::putAudioConfig );
@@ -292,7 +308,7 @@ ExtendedDialog::ExtendedDialog( intf_thread_t *_p_intf )
     mainTabW->insertTab( AUDIO_TAB, scrolled( audioTab ), qtr( "Equalizer" ) );
 
     /* Video Effects */
-    videoTab = new QTabWidget;
+    videoTab = new SheetPages;
     videoEffect = new ExtVideo( p_intf, videoTab );
     connect( videoEffect, &ExtVideo::configChanged, this, &ExtendedDialog::putVideoConfig );
     asPages( videoTab );
