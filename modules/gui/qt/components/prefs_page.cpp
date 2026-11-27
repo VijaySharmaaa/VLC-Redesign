@@ -244,6 +244,20 @@ namespace
     };
 }
 
+/* A row's field at the column's width (PrefsPage::sizeFields); a select as
+ * the prototype's, as wide as its value when that is longer: a list of long
+ * names (the audio devices) widened it to its longest, a fixed width cut
+ * the value off */
+static void fitField( QWidget *field )
+{
+    int w = field->property( "prefsFieldW" ).toInt();
+    if( QComboBox *combo = qobject_cast<QComboBox *>( field ) )
+        /* its frame and arrow (no contents length) and the value */
+        w = qMax( w, combo->minimumSizeHint().width()
+                     + combo->fontMetrics().width( combo->currentText() ) );
+    field->setFixedWidth( w );
+}
+
 static QFrame *buildRow( const Row &r, const QString &orphan, bool first, QList<QWidget *> &order )
 {
     QLabel *name = qobject_cast<QLabel *>( r.lead );
@@ -352,10 +366,22 @@ static QFrame *buildRow( const Row &r, const QString &orphan, bool first, QList<
          * at the width PrefsPage::sizeFields() gives */
         if( qobject_cast<QComboBox *>( w ) || qobject_cast<QLineEdit *>( w ) )
         {
+            QComboBox *combo = qobject_cast<QComboBox *>( w );
             if( fields == 1 )
+            {
                 w->setProperty( "prefsField", true );
-            if( w->sizePolicy().horizontalPolicy() == QSizePolicy::Ignored )
-                w->setSizePolicy( QSizePolicy::Preferred, w->sizePolicy().verticalPolicy() );
+                if( combo )
+                {
+                    combo->setSizeAdjustPolicy( QComboBox::AdjustToMinimumContentsLength );
+                    QObject::connect( combo, QOverload<int>::of( &QComboBox::currentIndexChanged ),
+                                      combo, [combo]() { fitField( combo ); } );
+                }
+            }
+            /* one height: the audio devices' Preferred height stretched
+             * them to the row's */
+            const QSizePolicy::Policy h = w->sizePolicy().horizontalPolicy();
+            w->setSizePolicy( h == QSizePolicy::Ignored ? QSizePolicy::Preferred : h,
+                              QSizePolicy::Fixed );
         }
         if( w->focusPolicy() & Qt::TabFocus )
         {
@@ -585,9 +611,11 @@ PrefsPage::PrefsPage( intf_thread_t *_p_intf, QWidget *_tabAnchor )
                                     qtr( "Restore every setting to its default." ), resetButton, false ) );
     advLayout->addWidget( card );
     advLayout->addStretch( 1 );
+    advanced->setMaximumWidth( t->px( Prefs::ContentMaxW ) );
     stack->addWidget( advanced );
 
     QWidget *buttonBar = new QWidget;
+    buttonBar->setMaximumWidth( t->px( Prefs::ContentMaxW ) );  /* the column's end */
     QHBoxLayout *buttons = new QHBoxLayout( buttonBar );
     buttons->setContentsMargins( 0, 0, 0, 0 );
     buttons->setSpacing( t->px( Prefs::ButtonGap ) );
@@ -683,6 +711,8 @@ void PrefsPage::showSection( int i )
          * no focus ring), Tab scrolls to the control it reaches */
         QScrollArea *scroller = panels[i]->findChild<QScrollArea *>();
         scroller->setFocusPolicy( Qt::NoFocus );
+        /* the prototype's content column; the scroll bar stays at the edge */
+        scroller->widget()->setMaximumWidth( Theme::instance()->px( Prefs::ContentMaxW ) );
         QList<QWidget *> order;
         toRows( scroller->widget(), QString(), false, false, order );
         sizeFields( scroller->widget() );
@@ -708,13 +738,16 @@ void PrefsPage::setNarrow( bool b )
     sizeFields( this );
 }
 
-/* the prototype's select width: 240, 180 at XS */
+/* the prototype's select width: 240, 180 at XS (fitField) */
 void PrefsPage::sizeFields( QWidget *root )
 {
     const int w = Theme::instance()->px( narrow ? Prefs::ControlMinWXS : Prefs::ControlMinW );
     foreach( QWidget *field, root->findChildren<QWidget *>() )
         if( field->property( "prefsField" ).toBool() )
-            field->setMinimumWidth( w );
+        {
+            field->setProperty( "prefsFieldW", w );
+            fitField( field );
+        }
 }
 
 void PrefsPage::rebuild()
