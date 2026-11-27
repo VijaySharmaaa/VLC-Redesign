@@ -45,6 +45,7 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSpinBox>
 #include <QStackedWidget>
 #include <QStyledItemDelegate>
@@ -574,7 +575,10 @@ PrefsPage::PrefsPage( intf_thread_t *_p_intf, QWidget *_tabAnchor )
     const Theme *t = Theme::instance();
     setAccessibleName( qtr( "Preferences" ) );
     for( int i = 0; i < SPrefsMax; i++ )
+    {
         panels[i] = NULL;
+        edited[i] = false;
+    }
 
     /* the section's name, the section, then Cancel and Save */
     QVBoxLayout *right = new QVBoxLayout( this );
@@ -728,6 +732,10 @@ void PrefsPage::showSection( int i )
                 setTabOrder( prev, w );
                 prev = w;
             }
+        /* which panels the user reaches (eventFilter) */
+        foreach( QWidget *w, panels[i]->findChildren<QWidget *>() )
+            w->installEventFilter( this );
+        edited[i] = false;
     }
     stack->setCurrentWidget( panels[i] );
 }
@@ -750,10 +758,10 @@ void PrefsPage::sizeFields( QWidget *root )
         }
 }
 
-void PrefsPage::rebuild()
+void PrefsPage::rebuild( bool all )
 {
     for( int i = 0; i < SPrefsMax; i++ )
-        if( panels[i] )
+        if( panels[i] && ( all || edited[i] ) )
         {
             stack->removeWidget( panels[i] );
             panels[i]->deleteLater();  /* Esc may come from a widget in it */
@@ -773,12 +781,44 @@ void PrefsPage::save()
     PrefsDialog::saveConfig( p_intf );
     configTime = QFileInfo( configFile ).lastModified();  /* not a change from elsewhere */
     watchConfig();
-    /* no rebuild(): Save closes the page, which drops the panels (cancel) */
+    /* no rebuild(): Save closes the page, whose cancel() drops them all */
+    for( int i = 0; i < SPrefsMax; i++ )
+        edited[i] = true;
 }
 
+/* Building a panel blocks the window for about 100 ms (with the video):
+ * only those the user reached may hold edits, the others stay as built */
 void PrefsPage::cancel()
 {
-    rebuild();
+    for( int i = 0; i < SPrefsMax; i++ )
+        if( panels[i] && !edited[i] )
+            panels[i]->findChild<QScrollArea *>()->verticalScrollBar()->setValue( 0 );
+    rebuild( false );
+}
+
+/* on the panels' widgets and their pop-ups: any input or focus may edit.
+ * shortcut: an edit made only through accessibility (no focus) on a
+ * colour or hotkey control is kept after Cancel, track the controls'
+ * values if that is reported */
+bool PrefsPage::eventFilter( QObject *o, QEvent *e )
+{
+    switch( e->type() )
+    {
+    case QEvent::MouseButtonPress:
+    case QEvent::MouseButtonDblClick:
+    case QEvent::KeyPress:
+    case QEvent::Wheel:
+    case QEvent::FocusIn:
+    case QEvent::Drop:
+        for( QObject *p = o; p; p = p->parent() )
+            for( int i = 0; i < SPrefsMax; i++ )
+                if( p == panels[i] )
+                    edited[i] = true;
+        break;
+    default:
+        break;
+    }
+    return QWidget::eventFilter( o, e );
 }
 
 void PrefsPage::reset()

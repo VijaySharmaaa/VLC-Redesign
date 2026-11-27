@@ -33,9 +33,9 @@ class QStackedWidget;
 /* DESIGN_SPEC 8: Simple Preferences as a page of the window, not modal.
  * The sections are the dialog's SPrefsPanels, built on first view; edits
  * stay pending until Save or Cancel, as in PrefsDialog, after which the
- * panels are built again from the configuration. Advanced holds Reset and
- * opens the complete tree, which stays the PrefsDialog. The sidebar lists
- * the sections and picks the one shown. */
+ * panels the user reached are built again from the configuration.
+ * Advanced holds Reset and opens the complete tree, which stays the
+ * PrefsDialog. The sidebar lists the sections and picks the one shown. */
 class PrefsPage : public QWidget
 {
     Q_OBJECT
@@ -51,8 +51,9 @@ public slots:
     void showSection( int );
     /* drop the edits not saved */
     void cancel();
-    /* drop the panels: the next view builds them from the configuration */
-    void rebuild();
+    /* drop the panels (all, or those edited): the next view builds them
+     * from the configuration */
+    void rebuild( bool all = true );
     /* fields at the XS width (the window is narrow) */
     void setNarrow( bool );
 
@@ -62,6 +63,7 @@ signals:
 
 protected:
     void showEvent( QShowEvent * ) Q_DECL_OVERRIDE;
+    bool eventFilter( QObject *, QEvent * ) Q_DECL_OVERRIDE;
 
 private slots:
     void save();
@@ -79,6 +81,7 @@ private:
     QWidget *advanced;
     QPushButton *showAll, *resetButton, *cancelButton, *saveButton;
     SPrefsPanel *panels[SPrefsMax];
+    bool edited[SPrefsMax]; /* the panel got input or focus since built */
     int section;
     bool narrow;
     QString configFile;     /* vlcrc */
