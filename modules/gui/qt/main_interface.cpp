@@ -833,13 +833,13 @@ void MainInterface::createMainWidget( QSettings *creationSettings )
     SpectrumWidget::setTap( p_intf, true );
     connect( audioPage, &AudioModePage::libraryRequested,
              this, [this]() { sidebar->showPage( Sidebar::Home ); } );
+    for( int i = 0; i < Sidebar::PageCount; i++ )
+        stackCentralW->addWidget( sidebar->page( static_cast<Sidebar::Page>( i ) ) );
+    /* after the pages: Tab goes rail, page, then the bar (focus chain order) */
     nowPlayingBar = new NowPlayingBar( p_intf, nowPlayingInfo, main );
     nowPlayingBar->hide();
     mainLayout->insertWidget( mainLayout->indexOf( body ) + 1, nowPlayingBar );
     connect( nowPlayingBar, &NowPlayingBar::expandRequested, this, &MainInterface::showNowPlaying );
-
-    for( int i = 0; i < Sidebar::PageCount; i++ )
-        stackCentralW->addWidget( sidebar->page( static_cast<Sidebar::Page>( i ) ) );
     connect( sidebar, &Sidebar::pageRequested, this, [this]( QWidget *page ) {
         page = backTarget( page );
         /* browsing during playback: the next track keeps the library open */
