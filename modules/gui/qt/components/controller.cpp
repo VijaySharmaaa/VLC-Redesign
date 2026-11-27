@@ -67,6 +67,10 @@
 
 #include <algorithm>                                    /* std::stable_sort */
 
+#ifdef _WIN32
+# include <windows.h>                                   /* WM_MOUSEACTIVATE */
+#endif
+
 //#define DEBUG_LAYOUT 1
 
 using namespace RedesignTokens;
@@ -1418,15 +1422,22 @@ void FullscreenControllerWidget::showFSC()
 void FullscreenControllerWidget::planHideFSC()
 {
     vlc_mutex_lock( &lock );
-    int i_timeout = i_hide_timeout;
+    /* the immersive bar's idle time at least; a longer mouse-hide-timeout
+     * still counts */
+    int i_timeout = std::max( i_hide_timeout,
+                              RedesignTokens::Motion::ImmersiveIdle );
     vlc_mutex_unlock( &lock );
 
     p_hideTimer->start( i_timeout );
 
 #if HAVE_TRANSPARENCY
-    b_slow_hide_begin = true;
-    i_slow_hide_timeout = i_timeout;
-    p_slowHideTimer->start( i_slow_hide_timeout / 2 );
+    /* then its fade, in the last of that time (none with reduced motion) */
+    i_slow_hide_timeout = Theme::instance()->duration( Theme::ImmersiveFade );
+    b_slow_hide_begin = i_slow_hide_timeout > 0;
+    if( b_slow_hide_begin )
+        p_slowHideTimer->start( i_timeout - i_slow_hide_timeout );
+    else
+        p_slowHideTimer->stop();
 #endif
 }
 
@@ -1443,8 +1454,8 @@ void FullscreenControllerWidget::slowHideFSC()
         b_slow_hide_begin = false;
 
         p_slowHideTimer->stop();
-        /* the last part of time divided to 100 pieces */
-        p_slowHideTimer->start( (int)( i_slow_hide_timeout / 2 / ( windowOpacity() * 100 ) ) );
+        /* the fade time in steps of 0.02 */
+        p_slowHideTimer->start( (int)( i_slow_hide_timeout / ( windowOpacity() * 50 ) ) );
 
     }
     else
@@ -1589,6 +1600,21 @@ bool FullscreenControllerWidget::eventFilter( QObject *watched, QEvent *event )
     }
 
     return AbstractController::eventFilter( watched, event );
+}
+
+bool FullscreenControllerWidget::nativeEvent( const QByteArray &type, void *message, long *result )
+{
+#ifdef _WIN32
+    /* a click is not a request for the keys: the video keeps them (Tab
+     * still gives them to the controller, takeFocus) */
+    MSG *msg = static_cast<MSG *>( message );
+    if( msg->message == WM_MOUSEACTIVATE )
+    {
+        *result = MA_NOACTIVATE;
+        return true;
+    }
+#endif
+    return AbstractController::nativeEvent( type, message, result );
 }
 
 /**

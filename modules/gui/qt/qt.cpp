@@ -265,7 +265,8 @@ vlc_module_begin ()
 
     add_float_with_range( "qt-opacity", 1., 0.1, 1., OPACITY_TEXT,
                           OPACITY_LONGTEXT, false )
-    add_float_with_range( "qt-fs-opacity", 0.8, 0.1, 1., OPACITY_FS_TEXT,
+    /* 1 (stock 0.8): the controller paints its own translucent glass */
+    add_float_with_range( "qt-fs-opacity", 1., 0.1, 1., OPACITY_FS_TEXT,
                           OPACITY_FS_LONGTEXT, false )
 
     /* off (P6-7): the window keeps the size the user gave it */
