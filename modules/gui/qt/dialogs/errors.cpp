@@ -31,19 +31,25 @@
 #include "util/redesign_icons.hpp"
 #include "util/theme.hpp"
 
+#include <QApplication>
 #include <QCheckBox>
+#include <QClipboard>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMenu>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScrollArea>
 #include <QSignalBlocker>
+#include <QTextDocument>
 
 #include <vlc_input.h>
 #include <vlc_playlist.h>
 
 using namespace RedesignTokens;
+
+static const ushort ZeroWidthSpace = 0x200B;  /* a break mark in the MRL */
 
 ErrorsDialog::ErrorsDialog( intf_thread_t *_p_intf )
              : QVLCDialog( (QWidget*)_p_intf->p_sys->p_mi, _p_intf ), failedItem( NULL )
@@ -80,6 +86,21 @@ ErrorsDialog::ErrorsDialog( intf_thread_t *_p_intf )
     body->setTextInteractionFlags( Qt::TextSelectableByMouse );
     body->setFocusPolicy( Qt::NoFocus );
     body->setAccessibleName( qtr( "Error details" ) );
+    /* the label's own menu would copy the MRL's break marks (updateBody) */
+    body->setContextMenuPolicy( Qt::CustomContextMenu );
+    connect( body, &QWidget::customContextMenuRequested, this, [this]( const QPoint &pos ) {
+        QMenu menu;
+        QAction *copy = menu.addAction( qtr( "&Copy" ), [this] {
+            QApplication::clipboard()->setText( body->selectedText().remove( QChar( ZeroWidthSpace ) ) );
+        } );
+        copy->setEnabled( body->hasSelectedText() );
+        menu.addAction( qtr( "Select All" ), [this] {
+            QTextDocument doc;
+            doc.setHtml( body->text() );
+            body->setSelection( 0, doc.characterCount() - 1 );
+        } );
+        menu.exec( body->mapToGlobal( pos ) );
+    } );
     /* plain text, no box: it scrolls only once several errors pile up */
     scroll = new QScrollArea;
     scroll->setFrameShape( QFrame::NoFrame );
@@ -228,14 +249,34 @@ void ErrorsDialog::updateBody()
      * to open the MRL '%s'" puts it; mark it up if other messages need it */
     static const QRegularExpression quoted( QStringLiteral( "'(\\S+)'" ) );
     Theme *t = Theme::instance();
-    const QString mono = QString( "<span style=\"font-family:'%1'; color:%2\">\\1</span>" )
+    const QString mono = QString( "<span style=\"font-family:'%1'; color:%2\">" )
                              .arg( t->font( Theme::Mono ).family(),
                                    t->color( Theme::Text ).name() );
     QStringList html;
     for( int i = 0; i < entries.count(); i++ )
     {
-        QString part = entries[i].second.toHtmlEscaped();
-        part.replace( quoted, mono );
+        const QString &text = entries[i].second;
+        QString part;
+        int done = 0;
+        QRegularExpressionMatchIterator it = quoted.globalMatch( text );
+        while( it.hasNext() )
+        {
+            const QRegularExpressionMatch match = it.next();
+            /* the label wraps at words only, and an MRL (a %-encoded long
+             * name) can be one word wider than the dialog: it may break
+             * after any character, at an invisible zero-width space */
+            QString mrl;
+            foreach( const QChar c, match.captured( 1 ) )
+            {
+                mrl += c;
+                if( !c.isHighSurrogate() )
+                    mrl += QChar( ZeroWidthSpace );
+            }
+            part += text.mid( done, match.capturedStart() - done ).toHtmlEscaped()
+                  + mono + mrl.toHtmlEscaped() + QLatin1String( "</span>" );
+            done = match.capturedEnd();
+        }
+        part += text.mid( done ).toHtmlEscaped();
         part.replace( QLatin1Char( '\n' ), QLatin1String( "<br>" ) );
         /* the latest error's title is the heading; older ones name theirs */
         if( i < entries.count() - 1 )
