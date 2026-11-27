@@ -680,9 +680,14 @@ void MainInterface::hideResumePanel()
     /* isHidden(): the panel of a minimised window is not visible either */
     if( !resumePanel->isHidden() )
     {
-        if( !isFullScreen() && !isMaximized() && !b_isWindowTiled )
-            resizeWindow( width(), height() - i_resumePanelGrowth );
-        i_resumePanelGrowth = 0;
+        /* fullscreen / maximised: the normal size still holds the growth,
+         * changeEvent() gives it back when the window returns to it */
+        if( !isFullScreen() && !isMaximized() )
+        {
+            if( !b_isWindowTiled )
+                resizeWindow( width(), height() - i_resumePanelGrowth );
+            i_resumePanelGrowth = 0;
+        }
         resumePanel->hide();
         resumeTimer->stop();
     }
@@ -2225,6 +2230,14 @@ void MainInterface::changeEvent(QEvent *event)
         {
             showMaximized();
             return;
+        }
+
+        /* the resume panel hid while fullscreen / maximised (hideResumePanel) */
+        if( i_resumePanelGrowth && resumePanel->isHidden() &&
+            !( newState & ( Qt::WindowFullScreen | Qt::WindowMaximized | Qt::WindowMinimized ) ) )
+        {
+            resizeWindow( width(), height() - i_resumePanelGrowth );
+            i_resumePanelGrowth = 0;
         }
 
         if( newState & Qt::WindowMinimized )

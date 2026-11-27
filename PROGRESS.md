@@ -558,3 +558,9 @@ Still open: auto-hide taskbar, two monitors, OneDrive and Narrator checks remain
 Setup installer (2026-11-19): `make -C win64 package-win32-exe` in the build image builds `win64/vlc-3.0.25-win64.exe` (41.7 MB, NSIS; it also fetches and builds the stock ActiveX plugin). It contains the stripped Qt plugin and `libaribcam_plugin.dll`, and no `winscard.dll`. It installs to the official VLC folder, replacing an installed VLC; settings in `%APPDATA%\vlc` are kept.
 
 Resume bar Continue, then arrow keys (2026-11-27): **fixed**. Steps: open a file with a saved position, click Continue, press Left/Right. The arrows walked Previous, Stop, Next with a focus ring and never reached the player. Root cause: Continue was a plain push button, so the click gave it keyboard focus, and hiding the panel handed that focus to Pause; arrow keys on a focused button move between buttons. Continue now takes focus only from Tab, as the deck buttons do. After the fix the window keeps the focus, the arrows seek and change the volume with no ring, and Alt+C still resumes at the saved time (`redesign/.local/bugfix-evidence/round7/c5.py`, `c6.py`).
+
+## Round 8 audit
+
+| Finding | Cause | Fix | Retest |
+|---|---|---|---|
+| R1-1 Resume panel growth kept after fullscreen / maximise | `hideResumePanel()` skipped the shrink while fullscreen or maximised but still zeroed the growth, so the restored normal size kept the 36 px | The growth is kept while fullscreen or maximised and `changeEvent()` gives it back when the window returns to normal | **fixed**: `round8/fix-R1-1/r1.py` drift 0 after F/Esc and maximise/restore (was 36); `r1b.py` normal timeout, Esc before the timeout and a second resume all end at 816x488 |
