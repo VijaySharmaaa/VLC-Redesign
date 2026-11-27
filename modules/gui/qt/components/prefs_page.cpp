@@ -518,9 +518,12 @@ static void toRows( QWidget *box, const QString &orphan, bool inCard, bool place
             QAbstractItemView *list = qobject_cast<QAbstractItemView *>( r.block );
             if( list && !inCard )
             {
-                /* a list (Hotkeys) takes the page's free height, enough for
-                 * a screenful of rows at least (its header about one more) */
-                list->setSizePolicy( list->sizePolicy().horizontalPolicy(), QSizePolicy::Expanding );
+                /* a list (Hotkeys) takes the page's free height, a few rows
+                 * at least (its header about one more). Ignored, not
+                 * Expanding: the page is laid out height-for-width, from
+                 * preferred heights, and the list's (192 px) made the page
+                 * scroll beside the list */
+                list->setSizePolicy( list->sizePolicy().horizontalPolicy(), QSizePolicy::Ignored );
                 list->setMinimumHeight( ( Prefs::HotkeysMinRows + 1 ) * t->metric( Theme::PlaylistRowH ) );
                 list->setItemDelegate( new ListRowDelegate( list ) );
                 /* the hotkey columns as wide as their keycaps */

@@ -411,8 +411,10 @@ namespace RedesignTokens
         /* selects and fields on the right of a row: the prototype's selW
          * (it narrows to 180 at XS) */
         static const int ControlMinW = 240, ControlMinWXS = 180;
-        /* not in tokens.json: the Hotkeys table shows at least this many rows */
-        static const int HotkeysMinRows = 10;
+        /* not in tokens.json: the Hotkeys table shows at least this many
+         * rows and takes the rest of the page's height; from 1280x800 up
+         * only the table scrolls, a shorter window scrolls the page too */
+        static const int HotkeysMinRows = 3;
         /* a hotkey's keycap: the prototype's padding 4/10, radius 5, mono
          * 12, an ink 0.10 outline, 2 px at the bottom */
         static const int KeycapPadY = 4, KeycapPadX = 10, KeycapRadius = 5, KeycapBottom = 2;
