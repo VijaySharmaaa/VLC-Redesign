@@ -252,6 +252,7 @@ class SyncControls : public QWidget
 public:
     SyncControls( intf_thread_t *, QWidget * );
     virtual ~SyncControls();
+    void setStacked( bool );
 private:
     intf_thread_t *p_intf;
     SyncWidget *AVSpin;

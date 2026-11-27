@@ -1885,6 +1885,21 @@ SyncControls::SyncControls( intf_thread_t *_p_intf, QWidget *_parent ) :
     update();
 }
 
+/* the XS drawer: each control under its text, or the text kept a column
+ * of a word or two beside the steppers */
+void SyncControls::setStacked( bool stacked )
+{
+    foreach( QFrame *row, findChildren<QFrame *>() )
+    {
+        if( row->property( "role" ).toString() != "fxRow" )
+            continue;
+        QBoxLayout *layout = static_cast<QBoxLayout *>( row->layout() );   /* cardRow() */
+        layout->setDirection( stacked ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight );
+        layout->setAlignment( layout->itemAt( 1 )->layout(),
+                              stacked ? Qt::AlignLeft : Qt::Alignment() );
+    }
+}
+
 SyncControls::~SyncControls()
 {
     subsdelayClean();

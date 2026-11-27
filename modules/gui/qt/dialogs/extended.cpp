@@ -499,6 +499,7 @@ void ExtendedDialog::hideEvent( QHideEvent *e )
 void ExtendedDialog::setBreakpoint( BreakpointWatcher::Size bp )
 {
     const bool xs = bp == BreakpointWatcher::XS;
+    syncW->setStacked( xs );
     if( !setDocked( xs, Theme::instance()->px( xs ? Effects::SheetWXS : Effects::SheetW ) ) )
         return;
     /* the drawer's tabs need the whole row for their labels: "More"
