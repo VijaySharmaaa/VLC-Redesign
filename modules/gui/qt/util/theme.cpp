@@ -59,6 +59,7 @@
 #include <QProxyStyle>
 #include <QRadioButton>
 #include <QSaveFile>
+#include <QScrollArea>
 #include <QScreen>
 #include <QSettings>
 #include <QSpacerItem>
@@ -1193,7 +1194,8 @@ QMenu::separator { height: 1px; background: @border@; margin: @menuPad@px @menuS
 
 QToolTip { background: @raised@; color: @tx@; border: @popupBorder@; padding: 0; }
 
-QPushButton { background: @raised@; color: @tx@; border: 1px solid @outline@; border-radius: @radiusMd@px; padding: @menuPad@px @buttonPadX@px; }
+/* outline: 0, the [keyFocus] border is the ring: no Fusion focus box around the label too */
+QPushButton { background: @raised@; color: @tx@; border: 1px solid @outline@; border-radius: @radiusMd@px; padding: @menuPad@px @buttonPadX@px; outline: 0; }
 QPushButton:hover { background: @hover@; }
 QPushButton:pressed, QPushButton:checked { background: @accentTint@; border-color: @accentBorder@; }
 QPushButton:default { background: @accent@; color: @onAccent@; border-color: @accent@; }
@@ -1643,7 +1645,7 @@ bool Theme::eventFilter(QObject *o, QEvent *e)
     {
         QWidget *w = static_cast<QWidget *>(o);
         const QVariant was = w->property(keyFocusProperty);
-        bool key;
+        bool key, moved = true;
         switch (static_cast<QFocusEvent *>(e)->reason())
         {
         /* Qt says Tab too when a focused widget hides and hands the focus on
@@ -1660,8 +1662,23 @@ bool Theme::eventFilter(QObject *o, QEvent *e)
                    * a window just shown: as it was opened */
             key = was.isValid() && !w->window()->property(windowShownProperty).toBool()
                 ? was.toBool() : keyboardInput;
+            moved = false;
             break;
         }
+        /* QScrollArea scrolls to a control only when Tab moves inside it:
+         * the keys bringing the focus in from outside (the rail, a tab bar,
+         * Close) left it out of view, so every area around it follows.
+         * Its top last: one taller than the area (a group box) shows its
+         * title, where the ring is, not its middle (ensureWidgetVisible) */
+        if (key && moved)
+            for (QWidget *p = w->parentWidget(); p; p = p->parentWidget())
+                if (QScrollArea *area = qobject_cast<QScrollArea *>(p))
+                    if (area->widget() && area->widget()->isAncestorOf(w))
+                    {
+                        const QPoint at = w->mapTo(area->widget(), QPoint());
+                        area->ensureVisible(at.x() + w->width(), at.y() + w->height());
+                        area->ensureVisible(at.x(), at.y());
+                    }
         w->window()->setProperty(windowShownProperty, QVariant());
         key = key || isTextEntry(w);
         if (was.toBool() != key)
