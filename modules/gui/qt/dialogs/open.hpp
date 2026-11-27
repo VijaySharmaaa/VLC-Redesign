@@ -103,6 +103,7 @@ private:
 
     int i_action_flag;
     bool b_pl;
+    int i_advancedGrowth = 0;   /* height the tick added, for the untick */
     QStringList SeparateEntries( const QString& );
 
     QPushButton *cancelButton, *selectButton;

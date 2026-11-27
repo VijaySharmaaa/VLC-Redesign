@@ -32,6 +32,8 @@
 #include "util/redesign_icons.hpp"
 #include "util/theme.hpp"
 
+#include <QApplication>
+#include <QDesktopWidget>
 #include <QRegularExpression>
 #include <QMenu>
 #include <QButtonGroup>
@@ -498,22 +500,33 @@ void OpenDialog::toggleAdvancedPanel()
     /* follows the box: the restored state at start is already shown */
     if( ui.advancedCheckBox->isChecked() == !ui.advancedFrame->isHidden() )
         return;
-    if( !ui.advancedCheckBox->isChecked() )
+    const bool show = ui.advancedCheckBox->isChecked();
+    ui.advancedFrame->setVisible( show );
+    ui.advancedFrame->setEnabled( show );
+    if( !show )
     {
-        ui.advancedFrame->hide();
-        ui.advancedFrame->setEnabled( false );
-        if( size().isValid() )
-            resize( size().width(), size().height()
-                    - ui.advancedFrame->sizeHint().height() );
+        /* takes back what the tick added, not the hint again */
+        resize( width(), height() - i_advancedGrowth );
+        return;
     }
-    else
+    const int before = height();
+    /* at least what the layout needs with the frame: a page taller than the
+     * hint (Network) would grow the dialog later, past what the untick takes back */
+    int grow = qMax( ui.advancedFrame->sizeHint().height(),
+                     layout()->totalMinimumSize().height() - before );
+    if( isVisible() )
     {
-        ui.advancedFrame->show();
-        ui.advancedFrame->setEnabled( true );
-        if( size().isValid() )
-            resize( size().width(), size().height()
-                    + ui.advancedFrame->sizeHint().height() );
+        /* within the work area: moves up first, then grows only by the room
+         * left, so Play and Cancel stay reachable at a large scale */
+        const QRect work = QApplication::desktop()->availableGeometry( this );
+        const int up = qBound( 0, frameGeometry().bottom() + grow - work.bottom(),
+                               frameGeometry().top() - work.top() );
+        if( up > 0 )
+            move( x(), y() - up );
+        grow = qMin( grow, work.bottom() - frameGeometry().bottom() );
     }
+    resize( width(), before + qMax( 0, grow ) );
+    i_advancedGrowth = height() - before;
 }
 
 void OpenDialog::browseInputSlave()
