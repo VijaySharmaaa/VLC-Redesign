@@ -104,6 +104,9 @@ class NowPlayingInfo : public QObject
 public:
     NowPlayingInfo( intf_thread_t *, QObject *parent );
     QString title, artist, album, year, format;
+    /* the item's own title (its name without one), or the stream's now
+     * playing: audio mode's Display line, beside the artist on its meta */
+    QString track;
     QPixmap art;    /* decoded once, shared by the views; null: none */
     /* "artist · album", or the format when there is no tag */
     QString metaLine() const;

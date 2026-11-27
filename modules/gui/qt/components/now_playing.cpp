@@ -431,6 +431,13 @@ void NowPlayingInfo::readItem( input_item_t *p_item )
     psz = input_item_GetArtist( p_item ); artist = qfu( psz ).trimmed(); free( psz );
     psz = input_item_GetAlbum( p_item );  album = qfu( psz ).trimmed();  free( psz );
     psz = input_item_GetDate( p_item );   year = qfu( psz ).left( 4 );   free( psz );
+    psz = input_item_GetNowPlaying( p_item );
+    if( !psz || !*psz )
+    {
+        free( psz );
+        psz = input_item_GetTitleFbName( p_item );
+    }
+    track = qfu( psz ).trimmed(); free( psz );
 
     /* "FLAC · 24/96" from the first audio stream's info (es_out.c keys) */
     QString codec, rate, bits;
@@ -921,7 +928,7 @@ void AudioModePage::readInset()
 
 void AudioModePage::refresh()
 {
-    title->setText( info->title );
+    title->setText( info->track.isEmpty() ? info->title : info->track );
     QStringList parts;
     if( !info->artist.isEmpty() )
         parts << info->artist;
