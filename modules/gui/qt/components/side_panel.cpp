@@ -21,9 +21,14 @@
 #include "util/theme.hpp"
 
 #include <QBoxLayout>
+#include <QDialog>
 #include <QLinearGradient>
 #include <QPainter>
 #include <QVariantAnimation>
+
+#ifdef _WIN32
+# include <windows.h>
+#endif
 
 using namespace RedesignTokens;
 
@@ -82,6 +87,38 @@ bool SidePanel::setDocked( bool toDrawer, int width )
     slide->stop();
     setShownWidth( fullWidth );
     return changed;
+}
+
+void SidePanel::setVisible( bool visible )
+{
+    const bool wasVisible = isVisible();
+    QWidget::setVisible( visible );
+    if( visible && !wasVisible && drawer )
+        keepDialogsAbove();
+}
+
+/* Windows puts a window it shows on top of its owner's other windows: the
+ * drawer, a panel of the main window, would cover the dialogs open over it
+ * (Errors, Go to Time). They move back above it, in their order, right
+ * under whatever was above it: never above another application's window,
+ * and nothing is activated. The overlays stay under the drawer. */
+void SidePanel::keepDialogsAbove()
+{
+#ifdef _WIN32
+    const HWND self = reinterpret_cast<HWND>( winId() );
+    const HWND owner = GetWindow( self, GW_OWNER );
+    QList<HWND> dialogs;   /* the top one first */
+    for( HWND h = GetWindow( self, GW_HWNDNEXT ); h != NULL; h = GetWindow( h, GW_HWNDNEXT ) )
+        if( GetWindow( h, GW_OWNER ) == owner && IsWindowVisible( h )
+         && qobject_cast<QDialog *>( QWidget::find( reinterpret_cast<WId>( h ) ) ) )
+            dialogs << h;
+    foreach( HWND h, dialogs )
+    {
+        const HWND above = GetWindow( self, GW_HWNDPREV );
+        SetWindowPos( h, above ? above : HWND_TOP, 0, 0, 0, 0,
+                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER );
+    }
+#endif
 }
 
 void SidePanel::slideIn()

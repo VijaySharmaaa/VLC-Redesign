@@ -40,6 +40,7 @@ class SidePanel : public QWidget
 {
 public:
     SidePanel( QBoxLayout *dock, QWidget *over );
+    void setVisible( bool ) Q_DECL_OVERRIDE;   /* a drawer shows under the open dialogs */
 
 protected:
     /* the width and the mode for a breakpoint; true when the mode changed */
@@ -63,6 +64,7 @@ private:
     void setShownWidth( int );
     void place();
     int sheetLeft() const;
+    void keepDialogsAbove();
 
     OverlayHost *host;
     int fullWidth;
