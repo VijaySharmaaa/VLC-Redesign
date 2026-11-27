@@ -51,7 +51,9 @@ protected:
     bool event( QEvent * ) Q_DECL_OVERRIDE;
     void keyPressEvent( QKeyEvent * ) Q_DECL_OVERRIDE;
     bool nativeEvent( const QByteArray &, void *, long * ) Q_DECL_OVERRIDE;
+    QRect uncovered( QRect ) const;   /* a global rect less the XS drawers over it */
 private:
+    QList<QWidget *> shownDrawers() const;
     void raiseDrawers();
 };
 

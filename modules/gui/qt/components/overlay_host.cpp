@@ -113,12 +113,8 @@ void OverlayWindow::raiseDrawers()
      * would, with VLC in the background), and nothing is activated */
     QList<HWND> drawers;
 #endif
-    foreach( QWidget *w, parentWidget()->findChildren<QWidget *>( QString(),
-                                                                 Qt::FindDirectChildrenOnly ) )
+    foreach( QWidget *w, shownDrawers() )
     {
-        if( !w->isWindow() || !w->isVisible()
-         || !( w->inherits( "PlaylistPanel" ) || w->inherits( "ExtendedDialog" ) ) )
-            continue;
 #ifdef _WIN32
         drawers << reinterpret_cast<HWND>( w->winId() );
 #else
@@ -137,6 +133,31 @@ void OverlayWindow::raiseDrawers()
         SetWindowPos( self, lowest, 0, 0, 0, 0,
                       SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER );
 #endif
+}
+
+QList<QWidget *> OverlayWindow::shownDrawers() const
+{
+    QList<QWidget *> out;
+    if( parentWidget() )
+        foreach( QWidget *w, parentWidget()->findChildren<QWidget *>( QString(),
+                                                                     Qt::FindDirectChildrenOnly ) )
+            if( w->isWindow() && w->isVisible()
+             && ( w->inherits( "PlaylistPanel" ) || w->inherits( "ExtendedDialog" ) ) )
+                out << w;
+    return out;
+}
+
+/* A drawer sits over the right of the area (SidePanel::place), its shadow
+ * included: what it covers is cut off, unless nothing would be left */
+QRect OverlayWindow::uncovered( QRect r ) const
+{
+    foreach( QWidget *w, shownDrawers() )
+    {
+        const QRect d = w->geometry();
+        if( d.intersects( r ) && d.left() > r.left() )
+            r.setRight( qMin( r.right(), d.left() - 1 ) );
+    }
+    return r;
 }
 
 QEasingCurve OverlayWindow::enterCurve()

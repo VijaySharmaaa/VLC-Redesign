@@ -188,7 +188,7 @@ void Toast::fitText()
     /* the same sum as paintEvent's text rect: px() of the whole would round
      * differently and elide a text that fits */
     const int chrome = 2 * t->px( O::ToastPadX ) + t->px( O::ToastIcon ) + t->px( O::ToastGap );
-    const int room = host->targetRect().width() - 2 * t->px( O::ToastMargin );
+    const int room = uncovered( host->targetRect() ).width() - 2 * t->px( O::ToastMargin );
     resize( qMax( chrome, qMin( room, chrome + fontMetrics().width( text ) ) ),
             qMax( t->px( O::ToastIcon ), fontMetrics().height() ) + 2 * t->px( O::ToastPadY ) );
 }
@@ -205,7 +205,8 @@ QPoint Toast::restingPos() const
         bottom = qMin( bottom, pic.bottom() + 1 - content->property( "subtitleLift" ).toInt()
                                - pic.height() * O::ToastOverVideoPercent / 100 );
     }
-    return QPoint( r.center().x() - width() / 2, bottom - height() );
+    /* centred on what an XS drawer leaves of the area, the picture under it */
+    return QPoint( uncovered( r ).center().x() - width() / 2, bottom - height() );
 }
 
 void Toast::paintEvent( QPaintEvent * )
