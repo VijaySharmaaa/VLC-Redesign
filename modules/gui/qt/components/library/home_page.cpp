@@ -213,18 +213,19 @@ QLabel *sectionLabel( const QString &text, QWidget *parent )
 
 } // namespace
 
-/* A "Continue watching" card: a frame of the video (a placeholder with the
- * type glyph until there is one), the time left and the progress, then the
- * title and where it resumes */
+/* A "Continue watching" card: its art, else a frame of the video (a
+ * placeholder with the type glyph until there is one), the time left and the
+ * progress, then the title and where it resumes */
 class ResumeCard : public QAbstractButton
 {
 public:
     ResumeCard( const QString &_mrl, const QString &title, const QString &_path,
-                const QString &_localVideo, const char *_icon, int64_t _timeMs,
-                int64_t _lengthMs, ArtLoader *_art, Thumbnailer *_thumbs, QWidget *parent )
-        : QAbstractButton( parent ), mrl( _mrl ), path( _path ), localVideo( _localVideo ),
-          icon( _icon ), timeMs( _timeMs ), lengthMs( _lengthMs ), progress( -1 ),
-          missing( false ), art( _art ), thumbs( _thumbs )
+                const QString &_artPath, const QString &_localVideo, const char *_icon,
+                int64_t _timeMs, int64_t _lengthMs, ArtLoader *_art, Thumbnailer *_thumbs,
+                QWidget *parent )
+        : QAbstractButton( parent ), mrl( _mrl ), path( _path ), artPath( _artPath ),
+          localVideo( _localVideo ), icon( _icon ), timeMs( _timeMs ), lengthMs( _lengthMs ),
+          progress( -1 ), missing( false ), art( _art ), thumbs( _thumbs )
     {
         setText( title );
         meta = qtr( "Resume from %1" ).arg( timeString( timeMs / 1000 ) );
@@ -286,7 +287,7 @@ protected:
     }
 
 private:
-    QString path, localVideo, meta, badge;
+    QString path, artPath, localVideo, meta, badge;
     const char *icon;
     const int64_t timeMs;
     int64_t lengthMs;
@@ -308,9 +309,12 @@ void ResumeCard::paintEvent( QPaintEvent * )
     const QRectF thumb( 0, 0, width(), thumbH );
     const qreal radius = t->metric( Theme::RadiusLg );
     p.save();
+    /* as the library's cards: the art, else a frame of the video */
     QPixmap frame;
-    if( !localVideo.isEmpty() && !missing )
-        frame = art->get( thumbs->frame( localVideo, lengthMs ), ( thumb.size() * devicePixelRatioF() ).toSize() );
+    const QString file = missing || !artPath.isEmpty() || localVideo.isEmpty()
+                       ? artPath : thumbs->frame( localVideo, lengthMs );
+    if( !file.isEmpty() && !missing )
+        frame = art->get( file, ( thumb.size() * devicePixelRatioF() ).toSize() );
     paintCardThumb( &p, thumb, radius, frame, icon, t->px( Home::CardStripe ), t->px( Home::CardGlyph ) );
     if( progress >= 0 )
         paintProgress( &p, thumb, progress, layoutDirection() );
@@ -557,8 +561,9 @@ void HomePage::rebuild()
         {
             /* frames of videos only: not of a disc, a folder or a stream */
             const QString video = e.icon == RedesignIcons::IconVideo ? e.localPath : QString();
-            ResumeCard *card = new ResumeCard( mrl, e.title, e.path, video, e.icon, timeMs, lengthMs,
-                                               art, thumbs, cardsArea->widget() );
+            ResumeCard *card = new ResumeCard( mrl, e.title, e.path, recents->art( mrl ), video,
+                                               e.icon, timeMs, lengthMs, art, thumbs,
+                                               cardsArea->widget() );
             connect( card, &QAbstractButton::clicked, this, [this, mrl]() { play( mrl, true ); } );
             connect( card, &QWidget::customContextMenuRequested, this,
                      [this, card]( const QPoint &pos ) { popup( card->mrl, card->mapToGlobal( pos ) ); } );

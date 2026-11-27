@@ -178,7 +178,8 @@ void InputManager::delInput()
         else if( f_pos >= 0.05f && i_length >= 60 * CLOCK_FREQ )
             i_time = var_GetInteger( p_input, "time");
 
-        RecentsMRL::getInstance( p_intf )->setTime( qfu(uri), i_time, i_length );
+        RecentsMRL::getInstance( p_intf )->setTime( qfu(uri), i_time, i_length,
+                                                    decodeArtURL( p_item ) );
         free(uri);
     }
 

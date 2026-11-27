@@ -105,6 +105,7 @@ void RecentsMRL::addRecent( const QString &mrl )
         times.move( i_index, 0 );
         lengths.move( i_index, 0 );
         dates.move( i_index, 0 );
+        arts.move( i_index, 0 );
     }
     else
     {
@@ -112,11 +113,13 @@ void RecentsMRL::addRecent( const QString &mrl )
         times.prepend( "-1" );
         lengths.prepend( "0" );
         dates.prepend( QString() );
+        arts.prepend( QString() );
         if( recents.count() > RECENTS_LIST_SIZE ) {
             recents.takeLast();
             times.takeLast();
             lengths.takeLast();
             dates.takeLast();
+            arts.takeLast();
         }
     }
     dates[0] = QDateTime::currentDateTimeUtc().toString( Qt::ISODate );
@@ -135,6 +138,7 @@ void RecentsMRL::removeRecent( const QString &mrl )
     times.removeAt( i_index );
     lengths.removeAt( i_index );
     dates.removeAt( i_index );
+    arts.removeAt( i_index );
     VLCMenuBar::updateRecents( p_intf );
     save();
     emit changed();
@@ -152,6 +156,7 @@ void RecentsMRL::clear()
     times.clear();
     lengths.clear();
     dates.clear();
+    arts.clear();
     if( isActive ) VLCMenuBar::updateRecents( p_intf );
     save();
     emit changed();
@@ -170,11 +175,12 @@ void RecentsMRL::load()
     /* missing or short in configurations from before these lists; stale
      * when stock VLC, which keeps list and times only, saved the list
      * since: listForExtras is the list they were saved with */
-    QStringList list3, list4;
+    QStringList list3, list4, list5;
     if( getSettings()->value( "RecentsMRL/listForExtras" ).toStringList() == list )
     {
         list3 = getSettings()->value( "RecentsMRL/lengths" ).toStringList();
         list4 = getSettings()->value( "RecentsMRL/dates" ).toStringList();
+        list5 = getSettings()->value( "RecentsMRL/arts" ).toStringList();
     }
 
     /* And filter the regexp on the list */
@@ -185,6 +191,7 @@ void RecentsMRL::load()
             times.append( list2.value(i, "-1" ) );
             lengths.append( list3.value(i, "0" ) );
             dates.append( list4.value(i) );
+            arts.append( list5.value(i) );
         }
     }
 }
@@ -195,6 +202,7 @@ void RecentsMRL::save()
     getSettings()->setValue( "RecentsMRL/times", times );
     getSettings()->setValue( "RecentsMRL/lengths", lengths );
     getSettings()->setValue( "RecentsMRL/dates", dates );
+    getSettings()->setValue( "RecentsMRL/arts", arts );
     getSettings()->setValue( "RecentsMRL/listForExtras", recents );
 }
 
@@ -216,7 +224,7 @@ int RecentsMRL::time( const QString &mrl )
 }
 
 void RecentsMRL::setTime( const QString &mrl, const int64_t time,
-                          const int64_t length )
+                          const int64_t length, const QString &art )
 {
     int i_index = recents.indexOf( mrl );
     if( i_index != -1 )
@@ -225,9 +233,17 @@ void RecentsMRL::setTime( const QString &mrl, const int64_t time,
         /* an input that failed to open has no length: keep the known one */
         if( length > 0 )
             lengths[i_index] = QString::number( length / 1000 );
+        if( !art.isEmpty() )
+            arts[i_index] = art;
         dates[i_index] = QDateTime::currentDateTimeUtc().toString( Qt::ISODate );
         emit changed();
     }
+}
+
+QString RecentsMRL::art( const QString &mrl )
+{
+    int i_index = recents.indexOf( mrl );
+    return i_index != -1 ? arts.value( i_index ) : QString();
 }
 
 int64_t RecentsMRL::length( const QString &mrl )

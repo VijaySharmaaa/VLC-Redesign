@@ -67,11 +67,14 @@ public:
     enum { Ended = -2 };
     /* resume position in ms, -1 or 0 when there is none, or Ended */
     int time( const QString &mrl );
-    /* when the input closes: position (-1 for none, or Ended) and length
-     * in microseconds */
-    void setTime( const QString &mrl, const int64_t time, const int64_t length );
+    /* when the input closes: position (-1 for none, or Ended), length
+     * in microseconds and the local path of its art (empty for none) */
+    void setTime( const QString &mrl, const int64_t time, const int64_t length,
+                  const QString &art );
     /* length in ms, 0 when unknown (entries from older configurations) */
     int64_t length( const QString &mrl );
+    /* the local path of its art when it last closed, empty when unknown */
+    QString art( const QString &mrl );
     /* while mrl plays: its length in ms as the input knows it so far;
      * true when it changed. No changed(): it moves while VBR plays, so the
      * caller updates what shows it in place */
@@ -100,12 +103,13 @@ private:
     intf_thread_t *p_intf;
 
     /* parallel lists, saved under RecentsMRL/: list, times (ms), lengths
-     * (ms) and dates (ISO 8601, UTC); stock VLC ignores the last two, and
-     * listForExtras, the list they belong to */
+     * (ms), dates (ISO 8601, UTC) and arts (paths); stock VLC ignores the
+     * last three, and listForExtras, the list they belong to */
     QStringList   recents;
     QStringList   times;
     QStringList   lengths;
     QStringList   dates;
+    QStringList   arts;
     QString       resumeMrl;
     QRegularExpression *filter;
     bool          isActive;
