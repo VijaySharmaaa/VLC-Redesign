@@ -386,6 +386,9 @@ void Sidebar::setCurrentWidget( QWidget *w )
     if( entering )
         returnPage = currentPage;   /* the way back */
     navs->setCurrentIndex( w == pages[Preferences] ? 1 : 0 );
+    /* Qt's arrow keys click the gear, then focus it in the rail this hides */
+    group->button( Preferences )->setFocusProxy(
+        w == pages[Preferences] ? sections->checkedButton() : NULL );
     if( entering )
         /* the keys start on the section shown */
         sections->checkedButton()->setFocus( Qt::OtherFocusReason );
