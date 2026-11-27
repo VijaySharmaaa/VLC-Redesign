@@ -206,6 +206,7 @@ MainInterface::MainInterface( intf_thread_t *_p_intf, bool customFrame ) : QVLCM
     b_nowPlayingSeen     = false;
     i_minimalSidebarW    = 0;
     b_browsing           = false;
+    b_effectsAside       = false;
     b_audioModeCheck     = false;
 
     /* Ask for Privacy */
@@ -364,6 +365,8 @@ MainInterface::MainInterface( intf_thread_t *_p_intf, bool customFrame ) : QVLCM
     /* the effects sheet and the docked playlist share the right side:
      * opening the sheet closes the playlist (ExtendedDialog does the reverse) */
     connect( THEDP, &DialogsProvider::panelShown, this, [this]( int action, bool shown ) {
+        if( action == EXTENDED_ACTION )
+            b_effectsAside = false;   /* the user opened or closed it since */
         if( action == EXTENDED_ACTION && shown && playlistPanel && playlistPanel->isVisible() )
         {
             /* a close, as togglePlaylist()'s: the panel does not come
@@ -388,12 +391,24 @@ MainInterface::MainInterface( intf_thread_t *_p_intf, bool customFrame ) : QVLCM
     connect( stackCentralW, &QStackedWidget::currentChanged,
              this, &MainInterface::updateDeckPlacement );
     updateDeckPlacement();
-    /* Preferences own the content area: the docked playlist steps aside
-     * (playlistVisible keeps the choice) and is back on the way out */
+    /* Preferences own the content area: the docked playlist and the Effects
+     * sheet step aside (playlistVisible, b_effectsAside keep the choice) and
+     * are back on the way out */
     connect( stackCentralW, &QStackedWidget::currentChanged, this, [this]() {
+        const bool prefs = stackCentralW->currentWidget() == sidebar->page( Sidebar::Preferences );
         if( b_plDocked && !b_videoFullScreen )
-            showPlaylistPanel( playlistVisible
-                && stackCentralW->currentWidget() != sidebar->page( Sidebar::Preferences ) );
+            showPlaylistPanel( playlistVisible && !prefs );
+        if( prefs && THEDP->isPanelShown( EXTENDED_ACTION ) )
+        {
+            ExtendedDialog::getInstance( p_intf )->hide();
+            b_effectsAside = true;   /* after the hide, which clears it */
+        }
+        else if( !prefs && b_effectsAside )
+        {
+            b_effectsAside = false;
+            if( !b_videoFullScreen )
+                ExtendedDialog::getInstance( p_intf )->show();
+        }
     } );
 
     connect( this, &MainInterface::askToQuit, THEDP, &DialogsProvider::quit );

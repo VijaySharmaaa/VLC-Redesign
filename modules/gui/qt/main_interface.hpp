@@ -252,6 +252,7 @@ protected:
     bool                 b_altAlone;            ///< Alt pressed without another key
     /* States */
     bool                 playlistVisible;       ///< Is the playlist visible ?
+    bool                 b_effectsAside;        ///< Effects sheet hidden for Preferences
 //    bool                 videoIsActive;       ///< Having a video now / THEMIM->hasV
 //    bool                 b_visualSelectorEnabled;
     bool                 b_plDocked;            ///< Is the playlist docked ?
