@@ -967,6 +967,8 @@ void InputManager::jumpBwd()
 
 void InputManager::setAtoB()
 {
+    if( !hasInput() )
+        return;
     if( !timeA )
     {
         timeA = var_GetInteger( p_mim->getInput(), "time"  );
