@@ -106,7 +106,7 @@ private:
     void check();
     void finish( QProcess *, bool ok );
     static void stopProcess( QProcess *, const QString &tmpFile );
-    void readLog( QProcess * );
+    void readLog( Job & );
     static bool saveUpright( const QString &from, const QString &to, unsigned num, unsigned den,
                              int turn );
 

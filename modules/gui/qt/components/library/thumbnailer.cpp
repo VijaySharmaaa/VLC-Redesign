@@ -96,6 +96,12 @@ static QString thumbDirOf( vlc_userdir_t type )
     return dir;
 }
 
+/* A grab's log, next to its part file */
+static QString logOf( const QString &tmpFile )
+{
+    return tmpFile.left( tmpFile.length() - 3 ) + QLatin1String( "log" );
+}
+
 /* The frame cache; empty when there is none */
 static QString cacheDirectory()
 {
@@ -125,9 +131,9 @@ static void pruneCache( const QString &dir )
     qint64 total = 0;
     /* oldest first */
     foreach( const QFileInfo &info, QDir( dir ).entryInfoList(
-                 QStringList() << "*.png" << "*.swp", QDir::Files, QDir::Time | QDir::Reversed ) )
+                 QStringList() << "*.png" << "*.swp" << "*.log", QDir::Files, QDir::Time | QDir::Reversed ) )
     {
-        if( info.suffix() == QLatin1String( "swp" )
+        if( info.suffix() != QLatin1String( "png" )
          || info.completeBaseName().endsWith( QLatin1String( ".part" ) ) )
         {
             if( info.lastModified().msecsTo( now ) > Library::ThumbTimeoutMs )
@@ -605,8 +611,11 @@ void Thumbnailer::start( const Request &r )
          << "--no-media-library" << "--no-crashdump" << "--no-stats"
          << "--no-metadata-network-access" << "--no-lua" << "--no-auto-preparse"
          << "--vout=dummy" << "--no-audio"
-         /* debug messages: the pixel aspect ratio is in one (readLog) */
-         << "--verbose=2" << "--no-color"
+         /* debug messages into a file: the pixel aspect ratio is in one
+          * (readLog); the 2000 lines of a grab read from a pipe would keep
+          * the GUI thread busy */
+         << "--file-logging" << "--log-verbose=2"
+         << "--logfile=" + QDir::toNativeSeparators( logOf( j.tmpFile ) )
          << "--no-spu" << "--no-osd" << "--no-video-title-show" << "--no-sub-autodetect-file"
          /* the scene filter takes system memory pictures; one decoding
           * thread, as several probes run at once */
@@ -631,7 +640,7 @@ void Thumbnailer::start( const Request &r )
     QProcess *process = new QProcess( this );
     j.process = process;
     process->setProcessChannelMode( QProcess::MergedChannels );
-    connect( process, &QProcess::readyRead, this, [this, process]() { readLog( process ); } );
+    process->setStandardOutputFile( QProcess::nullDevice() );
     connect( process, static_cast<void (QProcess::*)( int, QProcess::ExitStatus )>( &QProcess::finished ),
              this, [this, process]( int, QProcess::ExitStatus status ) {
         finish( process, status == QProcess::NormalExit );
@@ -650,16 +659,19 @@ void Thumbnailer::start( const Request &r )
 
 /* The scene filter writes a .swp file and renames it: once the picture is
  * there it is whole, and the rest of the playback is not waited for. The
- * pixel aspect line is printed before, but it can still be in the pipe:
- * the picture is taken once that line is read (or the process ended,
- * finish() then reads the rest), so the aspect never depends on which
- * came first; at the timeout a written picture is kept as it is */
+ * pixel aspect line is logged before, but it can still be in the log's
+ * buffer: the picture is taken once that line is read (or the process
+ * ended, finish() then reads the rest), so the aspect never depends on
+ * which came first; at the timeout a written picture is kept as it is */
 void Thumbnailer::check()
 {
     QList<QProcess *> done, late;
-    foreach( const Job &j, jobs )
+    for( int i = 0; i < jobs.count(); i++ )
     {
+        Job &j = jobs[i];
         const bool written = QFileInfo( j.tmpFile ).size() > 0;
+        if( written )
+            readLog( j );
         const bool timedOut = j.clock.elapsed() > Library::ThumbTimeoutMs;
         if( written && ( j.sarDen || timedOut ) )
             done << j.process;
@@ -680,7 +692,7 @@ void Thumbnailer::finish( QProcess *process, bool ok )
     if( i == jobs.count() )
         return;   /* already finished */
     if( ok )
-        readLog( process );   /* the lines not handled yet */
+        readLog( jobs[i] );   /* the lines written since */
     Job j = jobs.takeAt( i );
     if( jobs.isEmpty() )
         poll->stop();
@@ -715,22 +727,25 @@ void Thumbnailer::finish( QProcess *process, bool ok )
  * anamorphic video's frame is squeezed until saveUpright corrects it.
  * The orientation is not in the line (nor anywhere in a release build's
  * log): mp4Turn() reads it from the file */
-void Thumbnailer::readLog( QProcess *process )
+void Thumbnailer::readLog( Job &j )
 {
-    while( process->canReadLine() )
+    QFile log( logOf( j.tmpFile ) );
+    if( j.sarDen || !log.open( QIODevice::ReadOnly ) )
+        return;
+    while( !log.atEnd() )
     {
-        const QByteArray line = process->readLine();
+        const QByteArray line = log.readLine();
+        if( !line.endsWith( '\n' ) )
+            return;   /* still being written */
         const int at = line.indexOf( "original format sz " );
         const int sar = at < 0 ? -1 : line.indexOf( " sar ", at );
         unsigned num, den;
-        if( sar < 0 || sscanf( line.constData() + sar, " sar %u:%u", &num, &den ) != 2 )
-            continue;
-        for( int i = 0; i < jobs.count(); i++ )
-            if( jobs.at( i ).process == process )
-            {
-                jobs[i].sarNum = num;
-                jobs[i].sarDen = den;
-            }
+        if( sar >= 0 && sscanf( line.constData() + sar, " sar %u:%u", &num, &den ) == 2 )
+        {
+            j.sarNum = num;
+            j.sarDen = den;
+            return;
+        }
     }
 }
 
@@ -769,12 +784,14 @@ void Thumbnailer::stopProcess( QProcess *p, const QString &tmpFile )
     if( p->state() == QProcess::NotRunning )
     {
         QFile::remove( tmpFile );
+        QFile::remove( logOf( tmpFile ) );
         p->deleteLater();
         return;
     }
     connect( p, static_cast<void (QProcess::*)( int, QProcess::ExitStatus )>( &QProcess::finished ),
              p, [p, tmpFile]() {
         QFile::remove( tmpFile );
+        QFile::remove( logOf( tmpFile ) );
         p->deleteLater();
     } );
     p->kill();
