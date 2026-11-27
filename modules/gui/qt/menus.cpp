@@ -50,6 +50,7 @@
 #include "components/extended_panels.hpp"
 #include "util/theme.hpp"
 #include "util/redesign_icons.hpp"
+#include "util/customwidgets.hpp"                  /* hotkeyText() */
 
 #include <QMenu>
 #include <QMenuBar>
@@ -93,6 +94,14 @@ QActionGroup *VLCMenuBar::rendererGroup = NULL;
 static QIcon menuIcon( const char *name )
 {
     return Theme::themedIcon( name, Theme::Text2 );
+}
+
+/* An entry's label with its key-* hotkey in the shortcut column; shown
+ * only, the hotkeys module handles the key itself */
+static QString keyed( intf_thread_t *p_intf, const QString &label, const char *id )
+{
+    const QString key = hotkeyText( p_intf, id );
+    return key.isEmpty() ? label : label + '	' + key;
 }
 
 /**
@@ -653,13 +662,13 @@ static inline void VolumeEntries( intf_thread_t *p_intf, QMenu *current )
 {
     current->addSeparator();
 
-    QAction *action = current->addAction( menuIcon( RedesignIcons::MenuVolumeUp ), qtr( "&Increase Volume" ),
+    QAction *action = current->addAction( menuIcon( RedesignIcons::MenuVolumeUp ), keyed( p_intf, qtr( "&Increase Volume" ), "key-vol-up" ),
                 ActionsManager::getInstance( p_intf ), SLOT( AudioUp() ) );
     action->setData( VLCMenuBar::ACTION_STATIC );
-    action = current->addAction( menuIcon( RedesignIcons::MenuVolumeDown ), qtr( "D&ecrease Volume" ),
+    action = current->addAction( menuIcon( RedesignIcons::MenuVolumeDown ), keyed( p_intf, qtr( "D&ecrease Volume" ), "key-vol-down" ),
                 ActionsManager::getInstance( p_intf ), SLOT( AudioDown() ) );
     action->setData( VLCMenuBar::ACTION_STATIC );
-    action = current->addAction( menuIcon( RedesignIcons::MenuMute ), qtr( "&Mute" ),
+    action = current->addAction( menuIcon( RedesignIcons::MenuMute ), keyed( p_intf, qtr( "&Mute" ), "key-vol-mute" ),
                 ActionsManager::getInstance( p_intf ), SLOT( toggleMuteAudio() ) );
     action->setData( VLCMenuBar::ACTION_STATIC );
 }
@@ -742,7 +751,7 @@ QMenu *VLCMenuBar::VideoMenu( intf_thread_t *p_intf, QMenu *current )
 
         current->addSeparator();
         /* Surface modifiers */
-        addActionWithCheckbox( current, "fullscreen", qtr( "&Fullscreen" ), RedesignIcons::MenuFullscreen );
+        addActionWithCheckbox( current, "fullscreen", keyed( p_intf, qtr( "&Fullscreen" ), "key-toggle-fullscreen" ), RedesignIcons::MenuFullscreen );
         addActionWithCheckbox( current, "autoscale", qtr( "Always Fit &Window" ), RedesignIcons::MenuFitWindow );
         addActionWithCheckbox( current, "video-wallpaper", qtr( "Set as Wall&paper" ), RedesignIcons::MenuWallpaper );
 
@@ -760,7 +769,7 @@ QMenu *VLCMenuBar::VideoMenu( intf_thread_t *p_intf, QMenu *current )
 
         current->addSeparator();
         /* Other actions */
-        addAction( current, "video-snapshot", qtr( "Take &Snapshot" ), RedesignIcons::MenuSnapshot );
+        addAction( current, "video-snapshot", keyed( p_intf, qtr( "Take &Snapshot" ), "key-snapshot" ), RedesignIcons::MenuSnapshot );
     }
 
     p_input = THEMIM->getInput();
@@ -902,7 +911,7 @@ void VLCMenuBar::PopupMenuPlaylistEntries( QMenu *menu,
     /* Play or Pause action and icon */
     if( !p_input || var_GetInteger( p_input, "state" ) != PLAYING_S )
     {
-        action = menu->addAction( qtr( "&Play" ),
+        action = menu->addAction( keyed( p_intf, qtr( "&Play" ), "key-play-pause" ),
                 ActionsManager::getInstance( p_intf ), SLOT( play() ) );
 #ifndef __APPLE__ /* No icons in menus in Mac */
         action->setIcon( menuIcon( RedesignIcons::MenuPlay ) );
@@ -910,13 +919,13 @@ void VLCMenuBar::PopupMenuPlaylistEntries( QMenu *menu,
     }
     else
     {
-        action = addMIMStaticEntry( p_intf, menu, qtr( "Pause" ),
+        action = addMIMStaticEntry( p_intf, menu, keyed( p_intf, qtr( "Pause" ), "key-play-pause" ),
                 RedesignIcons::MenuPause, SLOT( togglePlayPause() ) );
     }
     action->setData( ACTION_DELETE_ON_REBUILD );
 
     /* Stop */
-    action = addMIMStaticEntry( p_intf, menu, qtr( "&Stop" ),
+    action = addMIMStaticEntry( p_intf, menu, keyed( p_intf, qtr( "&Stop" ), "key-stop" ),
             RedesignIcons::MenuStop, SLOT( stop() ), true );
     if( !p_input )
         action->setEnabled( false );
@@ -924,19 +933,19 @@ void VLCMenuBar::PopupMenuPlaylistEntries( QMenu *menu,
 
     /* Next / Previous */
     bool bPlaylistEmpty = THEMIM->hasEmptyPlaylist();
-    action = addMIMStaticEntry( p_intf, menu, qtr( "Pre&vious" ),
+    action = addMIMStaticEntry( p_intf, menu, keyed( p_intf, qtr( "Pre&vious" ), "key-prev" ),
             RedesignIcons::MenuPrevious, SLOT( prev() ), true );
     action->setEnabled( !bPlaylistEmpty );
     action->setData( static_cast<int>(ACTION_NO_CLEANUP | ACTION_DELETE_ON_REBUILD) );
     connect( THEMIM, &MainInputManager::playlistNotEmpty, action, &QAction::setEnabled );
 
-    action = addMIMStaticEntry( p_intf, menu, qtr( "Ne&xt" ),
+    action = addMIMStaticEntry( p_intf, menu, keyed( p_intf, qtr( "Ne&xt" ), "key-next" ),
             RedesignIcons::MenuNext, SLOT( next() ), true );
     action->setEnabled( !bPlaylistEmpty );
     action->setData( static_cast<int>(ACTION_NO_CLEANUP | ACTION_DELETE_ON_REBUILD) );
     connect( THEMIM, &MainInputManager::playlistNotEmpty, action, &QAction::setEnabled );
 
-    action = menu->addAction( qtr( "Record" ), THEAM, SLOT( record() ) );
+    action = menu->addAction( keyed( p_intf, qtr( "Record" ), "key-record" ), THEAM, SLOT( record() ) );
     action->setIcon( menuIcon( RedesignIcons::MenuRecord ) );
     if( !p_input )
         action->setEnabled( false );
@@ -954,7 +963,7 @@ void VLCMenuBar::PopupMenuControlEntries( QMenu *menu, intf_thread_t *p_intf,
     if( b_normal )
     {
         /* Faster/Slower */
-        action = rateMenu->addAction( qtr( "&Faster" ), THEMIM->getIM(),
+        action = rateMenu->addAction( keyed( p_intf, qtr( "&Faster" ), "key-faster" ), THEMIM->getIM(),
                                   SLOT( faster() ) );
 #ifndef __APPLE__ /* No icons in menus in Mac */
         action->setIcon( menuIcon( RedesignIcons::IconFaster ) );
@@ -962,22 +971,22 @@ void VLCMenuBar::PopupMenuControlEntries( QMenu *menu, intf_thread_t *p_intf,
         action->setData( ACTION_STATIC );
     }
 
-    action = rateMenu->addAction( menuIcon( RedesignIcons::IconFaster ), qtr( "Faster (fine)" ), THEMIM->getIM(),
+    action = rateMenu->addAction( menuIcon( RedesignIcons::IconFaster ), keyed( p_intf, qtr( "Faster (fine)" ), "key-rate-faster-fine" ), THEMIM->getIM(),
                               SLOT( littlefaster() ) );
     action->setData( ACTION_STATIC );
 
-    action = rateMenu->addAction( qtr( "N&ormal Speed" ), THEMIM->getIM(),
+    action = rateMenu->addAction( keyed( p_intf, qtr( "N&ormal Speed" ), "key-rate-normal" ), THEMIM->getIM(),
                               SLOT( normalRate() ) );
     setMenuIcon( action, RedesignIcons::MenuNormalSpeed );
     action->setData( ACTION_STATIC );
 
-    action = rateMenu->addAction( menuIcon( RedesignIcons::IconSlower ), qtr( "Slower (fine)" ), THEMIM->getIM(),
+    action = rateMenu->addAction( menuIcon( RedesignIcons::IconSlower ), keyed( p_intf, qtr( "Slower (fine)" ), "key-rate-slower-fine" ), THEMIM->getIM(),
                               SLOT( littleslower() ) );
     action->setData( ACTION_STATIC );
 
     if( b_normal )
     {
-        action = rateMenu->addAction( qtr( "Slo&wer" ), THEMIM->getIM(),
+        action = rateMenu->addAction( keyed( p_intf, qtr( "Slo&wer" ), "key-slower" ), THEMIM->getIM(),
                                   SLOT( slower() ) );
 #ifndef __APPLE__ /* No icons in menus in Mac */
         action->setIcon( menuIcon( RedesignIcons::IconSlower ) );
@@ -993,14 +1002,14 @@ void VLCMenuBar::PopupMenuControlEntries( QMenu *menu, intf_thread_t *p_intf,
 
     if( !b_normal ) return;
 
-    action = menu->addAction( qtr( "&Jump Forward" ), THEMIM->getIM(),
+    action = menu->addAction( keyed( p_intf, qtr( "&Jump Forward" ), "key-jump+short" ), THEMIM->getIM(),
              SLOT( jumpFwd() ) );
 #ifndef __APPLE__ /* No icons in menus in Mac */
     action->setIcon( menuIcon( RedesignIcons::MenuJumpForward ) );
 #endif
     action->setData( ACTION_STATIC );
 
-    action = menu->addAction( qtr( "Jump Bac&kward" ), THEMIM->getIM(),
+    action = menu->addAction( keyed( p_intf, qtr( "Jump Bac&kward" ), "key-jump-short" ), THEMIM->getIM(),
              SLOT( jumpBwd() ) );
 #ifndef __APPLE__ /* No icons in menus in Mac */
     action->setIcon( menuIcon( RedesignIcons::MenuJumpBackward ) );

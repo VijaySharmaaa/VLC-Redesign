@@ -400,8 +400,11 @@ QString hotkeyText( intf_thread_t *p_intf, const char *id )
             text = VLCKeyToString( key, true );
         free( psz );
     }
-    /* "J", as on the key */
-    return text.length() == 1 ? text.toUpper() : text;
+    /* "J", "Shift+R", as on the key */
+    const int plus = text.lastIndexOf( '+' );
+    if( text.length() - plus == 2 )
+        text[plus + 1] = text[plus + 1].toUpper();
+    return text;
 }
 
 QString withHotkey( intf_thread_t *p_intf, const QString &label, const char *id )
