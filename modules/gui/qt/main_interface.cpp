@@ -626,6 +626,9 @@ void MainInterface::createResumePanel( QWidget *w )
     cancel->setToolTip( qtr( "Close" ) );
 
     QPushButton *ok = new QPushButton( qtr( "&Continue" )  );
+    /* as the deck buttons: a click leaves the keyboard focus where it was,
+     * else hiding the panel hands it to Pause and the arrows walk the deck */
+    ok->setFocusPolicy( Qt::TabFocus );
 
     resumePanelLayout->addWidget( continuePixmapLabel );
     resumePanelLayout->addWidget( continueLabel );
