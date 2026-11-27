@@ -107,6 +107,11 @@ void asPages( QTabWidget *pages )
     QTabBar *bar = pages->findChild<QTabBar *>( QString(), Qt::FindDirectChildrenOnly );
     if( bar )
         bar->hide();
+    /* the sheet pads the body: a page's own layout margins set its
+     * groups in from the edge the Equalizer and Synchronization keep */
+    for( int i = 0; i < pages->count(); i++ )
+        if( QLayout *page = pages->widget( i )->layout() )
+            page->setContentsMargins( 0, 0, 0, 0 );
     const auto fit = [pages]( int current ) {
         for( int i = 0; i < pages->count(); i++ )
         {

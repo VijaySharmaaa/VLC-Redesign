@@ -316,6 +316,34 @@ ExtVideo::ExtVideo( intf_thread_t *_p_intf, QTabWidget *_parent ) :
     ui.gridLayout_6->addWidget( reset, ui.gridLayout_6->rowCount(), 0, 1, -1, Qt::AlignLeft );
     QWidget::setTabOrder( previous, reset );
     connect( reset, &QPushButton::clicked, this, &ExtVideo::resetAdjust );
+
+    /* each group of the page has a grid of its own, sized to its own
+     * labels: one label width and one value column for all, so their
+     * sliders start and end together */
+    QGroupBox *const groups[] = { ui.adjustEnable, ui.sharpenEnable,
+                                  ui.gradfunEnable, ui.grainEnable };
+    int labels = 0;
+    for( QGroupBox *group : groups )
+    {
+        QGridLayout *grid = static_cast<QGridLayout *>( group->layout() );
+        for( int row = 0; row < grid->rowCount(); row++ )
+        {
+            QLayoutItem *item = grid->itemAtPosition( row, 0 );
+            if( item && qobject_cast<QLabel *>( item->widget() ) )
+                labels = qMax( labels, item->sizeHint().width() );
+        }
+    }
+    for( QGroupBox *group : groups )
+    {
+        QGridLayout *grid = static_cast<QGridLayout *>( group->layout() );
+        grid->setColumnMinimumWidth( 0, labels );
+        if( group == ui.adjustEnable )
+            continue;
+        /* the values' column, empty: an empty grid column gets no spacing */
+        QWidget *values = new QWidget( group );
+        values->setFixedWidth( digits );
+        grid->addWidget( values, 0, 2 );
+    }
 }
 
 /* The adjust filter's options back to their defaults: each slider applies
