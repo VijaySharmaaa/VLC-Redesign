@@ -43,6 +43,7 @@
 #include "util/imagehelper.hpp"
 #include "util/theme.hpp"                       /* Theme::setDestructive */
 #include "util/redesign_icons.hpp"
+#include "util/customwidgets.hpp"                /* hotkeyText */
 
 #include <vlc_services_discovery.h>               /* SD_CMD_SEARCH */
 #include <vlc_intf_strings.h>                     /* POP_ */
@@ -216,6 +217,11 @@ void StandardPLPanel::addModelActions( QMenu *menu, VLCModel *model, const QMode
     VLCModelSubInterface::actionsContainerType container;
     /* the menus' redesign icons, in their tx2 (menus.cpp menuIcon) */
     auto icon = []( const char *name ) { return Theme::themedIcon( name, Theme::Text2 ); };
+    /* the key in the shortcut column, shown only: the menu bar's and
+     * the view's own keys act on it (no key-* id, so no p_intf needed) */
+    auto keyed = []( const QString &label, const char *key ) {
+        return label + QLatin1Char( '\t' ) + hotkeyText( NULL, key );
+    };
 
     /* Play/Stream/Info static actions */
 
@@ -228,10 +234,12 @@ void StandardPLPanel::addModelActions( QMenu *menu, VLCModel *model, const QMode
     ADD_MENU_ENTRY( icon( RedesignIcons::MenuStream ), qtr(I_POP_STREAM),
                     VLCModelSubInterface::ACTION_STREAM )
 
-    ADD_MENU_ENTRY( icon( RedesignIcons::MenuConvert ), qtr(I_POP_SAVE),
+    ADD_MENU_ENTRY( icon( RedesignIcons::MenuConvert ),
+                    keyed( qtr(I_POP_SAVE), MENU_KEY_CONVERT ),
                     VLCModelSubInterface::ACTION_SAVE );
 
-    ADD_MENU_ENTRY( icon( RedesignIcons::MenuMediaInfo ), qtr(I_POP_INFO),
+    ADD_MENU_ENTRY( icon( RedesignIcons::MenuMediaInfo ),
+                    keyed( qtr(I_POP_INFO), MENU_KEY_MEDIA_INFO ),
                     VLCModelSubInterface::ACTION_INFO );
 
     menu->addSeparator();
@@ -274,7 +282,8 @@ void StandardPLPanel::addModelActions( QMenu *menu, VLCModel *model, const QMode
 
     if ( model->isSupportedAction( VLCModelSubInterface::ACTION_REMOVE, index ) )
     {
-        action = menu->addAction( icon( RedesignIcons::IconDelete ), qtr(I_POP_DEL) );
+        action = menu->addAction( icon( RedesignIcons::IconDelete ),
+                                  keyed( qtr(I_POP_DEL), "Del" ) );
         container.action = VLCModelSubInterface::ACTION_REMOVE;
         action->setData( QVariant::fromValue( container ) );
         Theme::setDestructive( action );
@@ -289,6 +298,7 @@ void StandardPLPanel::addModelActions( QMenu *menu, VLCModel *model, const QMode
     if ( model->isSupportedAction( VLCModelSubInterface::ACTION_SORT, index ) )
     {
         QMenu *sortingMenu = new QMenu( qtr( "Sort by" ), menu );
+        sortingMenu->setIcon( icon( RedesignIcons::IconSort ) );
         /* Choose what columns to show in sorting menu, not sure if this should be configurable*/
         QList<int> sortingColumns;
         sortingColumns << COLUMN_TITLE << COLUMN_ARTIST << COLUMN_ALBUM << COLUMN_TRACK_NUMBER << COLUMN_URI << COLUMN_DISC_NUMBER;
@@ -307,7 +317,8 @@ void StandardPLPanel::addModelActions( QMenu *menu, VLCModel *model, const QMode
     }
     if ( model->isSupportedAction( VLCModelSubInterface::ACTION_SHUFFLE, index ) )
     {
-        ADD_MENU_ENTRY( QIcon(), qtr("Shuffle playlist"),
+        ADD_MENU_ENTRY( icon( RedesignIcons::IconShuffle ),
+                        qtr("Shuffle playlist"),
                     VLCModelSubInterface::ACTION_SHUFFLE );
     }
 

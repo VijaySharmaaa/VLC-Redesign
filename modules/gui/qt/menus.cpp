@@ -425,7 +425,7 @@ QMenu *VLCMenuBar::FileMenu( intf_thread_t *p_intf, QWidget *parent, MainInterfa
 
 #ifdef ENABLE_SOUT
     addDPStaticEntry( menu, qtr( "Conve&rt / Save..." ), RedesignIcons::MenuConvert,
-        SLOT( openAndTranscodingDialogs() ), "Ctrl+R" );
+        SLOT( openAndTranscodingDialogs() ), MENU_KEY_CONVERT );
     addDPStaticEntry( menu, qtr( "&Stream..." ),
         RedesignIcons::MenuStream, SLOT( openAndStreamingDialogs() ), "Ctrl+S" );
     menu->addSeparator();

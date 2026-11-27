@@ -39,6 +39,7 @@
 #define MENU_KEY_PREFERENCES "Ctrl+P"
 #define MENU_KEY_EFFECTS     "Ctrl+E"
 #define MENU_KEY_MEDIA_INFO  "Ctrl+I"
+#define MENU_KEY_CONVERT     "Ctrl+R"
 #define MENU_KEY_PLAYLIST    N_( "Ctrl+L" )  /* translated: qtr() it */
 #define MENU_KEY_ATOB        "key-atob"      /* the A->B loop's hotkey (qt.cpp) */
 
