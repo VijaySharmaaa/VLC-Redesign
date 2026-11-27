@@ -194,7 +194,13 @@ protected:
     {
         QStyledItemDelegate::initStyleOption( option, index );
         if( index.column() == PathCol )
+        {
             option->textElideMode = Qt::ElideMiddle;
+            /* Dim falls under 4.5:1 on the hover fill (a selected row's
+             * text is the selection colour) */
+            if( option->state & QStyle::State_MouseOver )
+                option->palette.setColor( QPalette::Text, Theme::instance()->color( Theme::Mute ) );
+        }
     }
 };
 
