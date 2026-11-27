@@ -158,6 +158,7 @@ public slots:
 signals:
     void libraryRequested();
 protected:
+    void showEvent( QShowEvent * ) Q_DECL_OVERRIDE;
     void resizeEvent( QResizeEvent * ) Q_DECL_OVERRIDE;
     bool eventFilter( QObject *, QEvent * ) Q_DECL_OVERRIDE;
 private:

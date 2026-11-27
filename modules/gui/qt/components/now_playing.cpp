@@ -531,14 +531,16 @@ static QWidget *makeTransport( intf_thread_t *p_intf, int gap, QWidget *parent )
     QHBoxLayout *l = new QHBoxLayout( w );
     l->setContentsMargins( 0, 0, 0, 0 );
     l->setSpacing( Theme::instance()->px( gap ) );
+    /* created in screen order: Tab follows creation order */
     QToolButton *prev = makeIconButton( p_intf, RedesignIcons::IconPrevious, qtr( "Previous" ),
                                         "key-prev", NowPlaying::SmallButton, w );
+    QToolButton *play = makePlayButton( p_intf, Size::PlayNowBar, w );
     QToolButton *next = makeIconButton( p_intf, RedesignIcons::IconNext, qtr( "Next" ),
                                         "key-next", NowPlaying::SmallButton, w );
     QObject::connect( prev, &QToolButton::clicked, THEMIM, &MainInputManager::prev );
     QObject::connect( next, &QToolButton::clicked, THEMIM, &MainInputManager::next );
     l->addWidget( prev );
-    l->addWidget( makePlayButton( p_intf, Size::PlayNowBar, w ) );
+    l->addWidget( play );
     l->addWidget( next );
     return w;
 }
@@ -828,8 +830,13 @@ AudioModePage::AudioModePage( intf_thread_t *_p_i, NowPlayingInfo *_info, QWidge
     connect( tracks, &QListView::activated, this, [this]( const QModelIndex &index ) {
         PLModel::getPLModel( p_intf )->activateItem( index );
     } );
+    /* a hidden page's list still has its unlaid-out size, where scrolling
+     * would leave a stale offset: showEvent scrolls instead */
     connect( PLModel::getPLModel( p_intf ), &VLCModel::currentIndexChanged, tracks,
-             [this]( const QModelIndex &index ) { tracks->scrollTo( index ); } );
+             [this]( const QModelIndex &index ) {
+                 if( tracks->isVisible() )
+                     tracks->scrollTo( index );
+             } );
     connect( THEMIM->getIM(), &InputManager::playingStatusChanged, tracks->viewport(),
              QOverload<>::of( &QWidget::update ) );
     rl->addWidget( tracks, 1 );
@@ -880,6 +887,12 @@ void AudioModePage::fitArt()
     if( !yearChip->isHidden() )
         chips += yearChip->sizeHint().width() + t->px( ChipGap );
     leftColumn->setFixedWidth( qMax( side, chips ) );
+}
+
+void AudioModePage::showEvent( QShowEvent *e )
+{
+    QWidget::showEvent( e );
+    tracks->scrollTo( PLModel::getPLModel( p_intf )->currentIndex() );
 }
 
 void AudioModePage::resizeEvent( QResizeEvent *e )
