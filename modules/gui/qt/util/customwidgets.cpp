@@ -33,6 +33,10 @@
 
 #include <QtMath>  // for wheel deadzone calculation
 #include <QAccessible>
+#include <QAccessibleObject>
+#include <QAbstractItemView>
+#include <QListView>
+#include <QTreeView>
 #include <QPainter>
 #include <QRect>
 #include <QKeyEvent>
@@ -727,4 +731,129 @@ void dropEarlyAccessibles( QWidget *root )
     foreach( QWidget *w, root->findChildren<QWidget *>() )
         if( QAccessibleInterface *iface = QAccessible::queryAccessibleInterface( w ) )
             QAccessible::deleteAccessibleInterface( QAccessible::uniqueId( iface ) );
+}
+
+/* QtWidgets' own factory (qaccessiblewidgetfactory_p.h, not installed) */
+QAccessibleInterface *qAccessibleFactory( const QString &classname, QObject *object );
+
+namespace
+{
+
+/* Qt 5.6's interface for an item view, combo box or push button, with the
+ * fixes screen readers need. The Windows bridge appends a control's
+ * shortcut text to its name: the item views answer their name for every
+ * text, the combo box answers Down and a default button Enter, so each name
+ * read wrong. A list numbers its children over all the model's columns
+ * while QListView's focus and selection events number rows, so those events
+ * named another cell, which Windows dropped. And no item view has a focus
+ * child, so Windows took the view, not its current row, as focused. */
+class AccessibleFix : public QAccessibleObject
+{
+public:
+    AccessibleFix( QObject *o, QAccessibleInterface *_qt )
+        : QAccessibleObject( o ), qt( _qt ) {}
+    /* Qt's interface: only its table or action side has a public destructor */
+    ~AccessibleFix()
+    {
+        if( QAccessibleTableInterface *table = qt->tableInterface() )
+            delete table;
+        else
+            delete qt->actionInterface();
+    }
+
+    QAccessibleInterface *focusChild() const Q_DECL_OVERRIDE
+    {
+        const QAbstractItemView *view = itemView();
+        if( !view )
+            return qt->focusChild();
+        if( !view->hasFocus() )
+            return NULL;
+        const QModelIndex current = view->currentIndex();
+        QAccessibleInterface *cell = NULL;
+        if( current.isValid() && !qobject_cast<const QTreeView *>( view ) )
+            cell = qt->tableInterface()->cellAt( current.row(), current.column() );
+        else if( current.isValid() )
+        {
+            /* a tree numbers its cells by shown row, which only it knows:
+             * ask for the cell where the current one is drawn */
+            const QRect r = view->visualRect( current ) & view->viewport()->rect();
+            if( !r.isEmpty() )
+            {
+                const QPoint at = view->viewport()->mapToGlobal( r.center() );
+                cell = qt->childAt( at.x(), at.y() );
+            }
+        }
+        return cell ? cell : const_cast<AccessibleFix *>( this );
+    }
+    QString text( QAccessible::Text t ) const Q_DECL_OVERRIDE
+    {
+        if( itemView() )
+            return t == QAccessible::Name || t == QAccessible::Description ? qt->text( t ) : QString();
+        if( t != QAccessible::Accelerator )
+            return qt->text( t );
+        /* a button's own mnemonic, not the Enter of the default button */
+        const QPushButton *button = qobject_cast<const QPushButton *>( object() );
+        return button ? QKeySequence::mnemonic( button->text() ).toString( QKeySequence::NativeText )
+                      : QString();
+    }
+    void setText( QAccessible::Text t, const QString &text ) Q_DECL_OVERRIDE { qt->setText( t, text ); }
+    QWindow *window() const Q_DECL_OVERRIDE { return qt->window(); }
+    QVector<QPair<QAccessibleInterface *, QAccessible::Relation> >
+        relations( QAccessible::Relation match ) const Q_DECL_OVERRIDE { return qt->relations( match ); }
+    QAccessibleInterface *childAt( int x, int y ) const Q_DECL_OVERRIDE { return qt->childAt( x, y ); }
+    QAccessibleInterface *parent() const Q_DECL_OVERRIDE { return qt->parent(); }
+    /* a list: one child per row, the shown column's cell */
+    QAccessibleInterface *child( int i ) const Q_DECL_OVERRIDE
+    {
+        const QListView *list = listView();
+        if( !list )
+            return qt->child( i );
+        if( i < 0 || i >= childCount() )
+            return NULL;
+        return qt->tableInterface()->cellAt( i, list->modelColumn() );
+    }
+    int childCount() const Q_DECL_OVERRIDE
+    {
+        const QListView *list = listView();
+        if( !list )
+            return qt->childCount();
+        return list->model() ? list->model()->rowCount( list->rootIndex() ) : 0;
+    }
+    int indexOfChild( const QAccessibleInterface *c ) const Q_DECL_OVERRIDE
+    {
+        if( !listView() )
+            return qt->indexOfChild( c );
+        QAccessibleInterface *child = const_cast<QAccessibleInterface *>( c );
+        return child && child->tableCellInterface() ? child->tableCellInterface()->rowIndex() : -1;
+    }
+    QRect rect() const Q_DECL_OVERRIDE { return qt->rect(); }
+    QAccessible::Role role() const Q_DECL_OVERRIDE { return qt->role(); }
+    QAccessible::State state() const Q_DECL_OVERRIDE { return qt->state(); }
+    /* Qt's table and action sides: model changes reach its cell cache */
+    void *interface_cast( QAccessible::InterfaceType t ) Q_DECL_OVERRIDE { return qt->interface_cast( t ); }
+
+private:
+    QAbstractItemView *itemView() const { return qobject_cast<QAbstractItemView *>( object() ); }
+    QListView *listView() const { return qobject_cast<QListView *>( object() ); }
+    QAccessibleInterface *qt;
+};
+
+QAccessibleInterface *accessibleFixFactory( const QString &className, QObject *o )
+{
+    if( className != QLatin1String( "QListView" ) && className != QLatin1String( "QTreeView" )
+     && className != QLatin1String( "QTableView" ) && className != QLatin1String( "QComboBox" )
+     && className != QLatin1String( "QPushButton" ) )
+        return NULL;
+    /* Qt's built-in widget factory (static Qt): the interface to wrap */
+    QAccessibleInterface *qt = qAccessibleFactory( className, o );
+    if( !qt || !( qt->tableInterface() || qt->actionInterface() ) )
+        return qt;
+    return new AccessibleFix( o, qt );
+}
+
+}
+
+void installAccessibleFixes()
+{
+    QAccessible::installFactory( accessibleFixFactory );
 }

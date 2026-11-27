@@ -47,6 +47,7 @@
 #include "recents.hpp"          /* Recents Item destruction */
 #include "util/qvlcapp.hpp"     /* QVLCApplication definition */
 #include "util/theme.hpp"       /* Theme creation */
+#include "util/customwidgets.hpp" /* installAccessibleFixes */
 #include "components/playlist/playlist_model.hpp" /* for ~PLModel() */
 #include "components/spectrum.hpp" /* OpenSpectrumFilter */
 
@@ -561,6 +562,7 @@ static void *ThreadPlatform( void *obj, char *platform_name )
     app.setLayoutDirection(QLocale().textDirection());
 
     p_sys->p_app = &app;
+    installAccessibleFixes();
 
 
     /* All the settings are in the .conf/.ini style */

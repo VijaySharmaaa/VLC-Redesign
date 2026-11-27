@@ -184,6 +184,9 @@ QFrame *cardRow( QLabel *title, const QString &desc, const QList<QWidget *> &con
 void nameFromLabels( QWidget *root );
 /* Call once the widgets under root are built: see customwidgets.cpp */
 void dropEarlyAccessibles( QWidget *root );
+/* Screen reader fixes for Qt's item view, combo box and push button
+ * interfaces: once per application object, see customwidgets.cpp */
+void installAccessibleFixes();
 
 /**
  * @brief The WheelToVLCConverter class aggregates wheel events and

@@ -198,12 +198,19 @@ namespace
         QPointer<QAbstractButton> anchor;
     };
 
-    /* the accent check, also as a check state so screen readers say "checked" */
+    /* the accent check, also as a check state so screen readers say "checked",
+     * and as the selection, which UI Automation reports for a list row (the
+     * list takes no selection from the user; the delegate draws none) */
     void setChecked( QListWidgetItem *item, bool checked )
     {
         item->setData( CheckedRole, checked );
         item->setFlags( item->flags() | Qt::ItemIsUserCheckable );
         item->setCheckState( checked ? Qt::Checked : Qt::Unchecked );
+        /* not item->setSelected(): it does nothing in NoSelection mode */
+        QListWidget *list = item->listWidget();
+        list->selectionModel()->select( list->model()->index( list->row( item ), 0 ),
+                                        checked ? QItemSelectionModel::Select
+                                                : QItemSelectionModel::Deselect );
     }
 
     QListWidget *makeList( QWidget *parent, const QString &name )
