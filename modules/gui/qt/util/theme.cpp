@@ -1417,6 +1417,11 @@ QFrame[role="prefsRow"], QFrame[role="prefsRowNext"] { background: transparent; 
 QFrame[role="prefsRowNext"] { border-top: 1px solid @prefsRowLine@; }
 /* the select height less the combo's 1 px border and 1 px margin, each side */
 PrefsPage QComboBox { min-height: @prefsSelectInner@px; }
+/* a row's text and number fields the same box as its selects: the row's
+   own line edits, not those inside spin boxes and editable combos */
+QFrame[role="prefsRow"] > QLineEdit, QFrame[role="prefsRowNext"] > QLineEdit,
+QFrame[role="prefsRow"] QAbstractSpinBox, QFrame[role="prefsRowNext"] QAbstractSpinBox {
+    margin: 1px 0; padding-top: 0; padding-bottom: 0; min-height: @prefsSelectInner@px; }
 /* Media information, Codec and Statistics (2.1.4 / 2.1.5): the delegate
    draws the cards on the pane; the ring only for the keys */
 QTreeView[role="infoCards"] { background: transparent; border: @ring@px solid transparent; padding: 0; }
