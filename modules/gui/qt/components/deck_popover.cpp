@@ -37,6 +37,7 @@
 #include <QBoxLayout>
 #include <QDesktopWidget>
 #include <QHash>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QListWidget>
 #include <QLocale>
@@ -150,6 +151,7 @@ namespace
             setAttribute( Qt::WA_DeleteOnClose );
             setProperty( "role", "popover" );
             setOpen( true );
+            parentWidget()->installEventFilter( this );
             /* a toolbar rebuild deletes the button: forget it, then close */
             connect( anchor, &QObject::destroyed, this, [this]() {
                 anchor = NULL;
@@ -197,7 +199,47 @@ namespace
             QFrame::hideEvent( e );
         }
 
+        /* The keys its rows and controls leave (Space, M, F...) are the
+         * player's hotkeys, sent to the window it opened from as an
+         * overlay's are; it stays open. Esc and the moves stay here. */
+        void keyPressEvent( QKeyEvent *e ) Q_DECL_OVERRIDE
+        {
+            if( isListKey( e ) )
+                QFrame::keyPressEvent( e );   /* Esc closes */
+            else
+                QApplication::sendEvent( parentWidget(), e );
+        }
+
+        /* a list keeps its moves and Enter, not its type-ahead or Space;
+         * its window going to or from full screen (F) moves the button */
+        bool eventFilter( QObject *o, QEvent *e ) Q_DECL_OVERRIDE
+        {
+            if( o == parentWidget() && e->type() == QEvent::WindowStateChange )
+                close();
+            else if( o != parentWidget() && e->type() == QEvent::KeyPress
+                  && !isListKey( static_cast<QKeyEvent *>( e ) ) )
+            {
+                keyPressEvent( static_cast<QKeyEvent *>( e ) );
+                return true;
+            }
+            return QFrame::eventFilter( o, e );
+        }
+
     private:
+        static bool isListKey( const QKeyEvent *e )
+        {
+            switch( e->key() )
+            {
+            case Qt::Key_Up: case Qt::Key_Down: case Qt::Key_Left: case Qt::Key_Right:
+            case Qt::Key_Home: case Qt::Key_End: case Qt::Key_PageUp: case Qt::Key_PageDown:
+            case Qt::Key_Return: case Qt::Key_Enter: case Qt::Key_Escape:
+            case Qt::Key_Tab: case Qt::Key_Backtab:
+                return true;
+            default:
+                return false;
+            }
+        }
+
         void setOpen( bool open )
         {
             if( anchor )
@@ -232,6 +274,7 @@ namespace
         list->setHorizontalScrollBarPolicy( Qt::ScrollBarAlwaysOff );
         list->setVerticalScrollMode( QAbstractItemView::ScrollPerPixel );
         list->viewport()->setAttribute( Qt::WA_Hover );
+        list->installEventFilter( parent );   /* the Popover: keys it leaves */
         return list;
     }
 
