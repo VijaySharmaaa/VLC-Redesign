@@ -290,7 +290,7 @@ PlaylistPanel::PlaylistPanel( intf_thread_t *_p_intf, QBoxLayout *_dock, QWidget
              view->viewport(), static_cast<void (QWidget::*)()>( &QWidget::update ) );
 
     /* one count per burst of model changes (a 10,000 item load, each
-     * item's preparse), and none while closed: setOpen() counts */
+     * item's preparse), and none while hidden: showEvent() counts */
     countTimer.setSingleShot( true );
     countTimer.setInterval( Playlist::CountDebounceMs );
     connect( &countTimer, &QTimer::timeout, this, [this]() {
@@ -340,7 +340,6 @@ void PlaylistPanel::setOpen( bool open )
         hide();   /* exit is instant */
         return;
     }
-    updateCount();
     /* after show(): the first one builds the window, which took longer
      * than the slide, so the slide had ended by the first frame */
     show();
@@ -375,6 +374,14 @@ void PlaylistPanel::setBreakpoint( BreakpointWatcher::Size bp )
     static const Theme::SizeRole widths[] = {
         Theme::PlaylistS, Theme::PlaylistS, Theme::PlaylistM, Theme::PlaylistL };
     setDocked( bp == BreakpointWatcher::XS, Theme::instance()->metric( widths[bp] ) );
+}
+
+/* every way back on screen: setOpen(), the main window back from the mini
+ * player, the boss key or the tray, and a held-back drawer's show */
+void PlaylistPanel::showEvent( QShowEvent *e )
+{
+    updateCount();
+    SidePanel::showEvent( e );
 }
 
 void PlaylistPanel::keyPressEvent( QKeyEvent *e )

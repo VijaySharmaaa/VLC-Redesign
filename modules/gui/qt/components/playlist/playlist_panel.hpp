@@ -61,6 +61,7 @@ signals:
     void closeRequested();
 
 protected:
+    void showEvent( QShowEvent * ) Q_DECL_OVERRIDE;
     void keyPressEvent( QKeyEvent * ) Q_DECL_OVERRIDE;
     bool eventFilter( QObject *, QEvent * ) Q_DECL_OVERRIDE;
     /* files dropped here are queued, as on the playlist window */
