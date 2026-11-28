@@ -77,6 +77,7 @@ class MainInterface : public QVLCMW
     Q_OBJECT
 
     friend class PlaylistWidget;
+    friend class MiniPlayer;   /* its drops (dropEventPlay) */
 
 public:
     /* tors */

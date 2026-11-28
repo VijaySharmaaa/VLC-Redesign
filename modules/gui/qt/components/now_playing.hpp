@@ -39,6 +39,8 @@ class QGridLayout;
 class QElidingLabel;
 class SoundWidget;
 class QPropertyAnimation;
+class OverlayWindow;
+class OverlayHost;
 
 /* Shared with the library pages (components/library); timeString() is in
  * util/customwidgets.hpp */
@@ -63,7 +65,6 @@ public:
     void setArt( const QPixmap & );  /* null: placeholder */
 protected:
     void paintEvent( QPaintEvent * ) Q_DECL_OVERRIDE;
-    void childEvent( QChildEvent * ) Q_DECL_OVERRIDE;
 private:
     QPixmap art, scaled;    /* scaled: art cropped to the last paint's size */
     int stripe, radius;
@@ -204,11 +205,21 @@ protected:
     void showEvent( QShowEvent * ) Q_DECL_OVERRIDE;
     void hideEvent( QHideEvent * ) Q_DECL_OVERRIDE;
     void closeEvent( QCloseEvent * ) Q_DECL_OVERRIDE;
+    void dragEnterEvent( QDragEnterEvent * ) Q_DECL_OVERRIDE;
+    void dragMoveEvent( QDragMoveEvent * ) Q_DECL_OVERRIDE;
+    void dropEvent( QDropEvent * ) Q_DECL_OVERRIDE;
+    bool focusNextPrevChild( bool ) Q_DECL_OVERRIDE;
+    bool eventFilter( QObject *, QEvent * ) Q_DECL_OVERRIDE;
 private:
     void refresh();
+    void placeChip();
+    QWidget *lastTabStop();
     intf_thread_t *p_intf;
     NowPlayingInfo *info;
     ArtView *art;
+    OverlayWindow *chip;    /* Restore's window */
+    QToolButton *restore;
+    OverlayHost *chipHost;
     QElidingLabel *title;
     QLabel *time;
     QPoint dragOffset;

@@ -436,10 +436,7 @@ void VideoWidget::place()
             layout->removeWidget( stable );
             stable->setParent( to );   /* the same HWND, as for the playlist */
             if( to == this )
-            {
-                stable->clearMask();
                 layout->addWidget( stable );
-            }
             stable->show();
         }
         if( to != this )
@@ -449,19 +446,11 @@ void VideoWidget::place()
     follow();
 }
 
-/* The whole host, but the host's own controls (the mini player's Restore):
- * a native window covers the widgets under it */
+/* The whole host: what shows over the picture there is a window of its
+ * own (the mini player's Restore) */
 void VideoWidget::fitHost()
 {
     stable->setGeometry( host->rect() );
-    QRegion shown( host->rect() );
-    foreach( QWidget *c, host->findChildren<QWidget *>( QString(), Qt::FindDirectChildrenOnly ) )
-        if( c != stable && !c->isHidden() )
-            shown -= c->geometry();
-    if( shown == QRegion( host->rect() ) )
-        stable->clearMask();
-    else
-        stable->setMask( shown );
 }
 
 /* Watches the native video window and the plain widgets between it and its

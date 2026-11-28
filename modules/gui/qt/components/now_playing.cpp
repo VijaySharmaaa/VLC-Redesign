@@ -22,12 +22,13 @@
 
 #include "components/now_playing.hpp"
 #include "components/spectrum.hpp"
-#include "components/overlay_host.hpp"         /* enterCurve */
+#include "components/overlay_host.hpp"         /* OverlayWindow, OverlayHost */
 #include "components/controller_widget.hpp"      /* SoundWidget */
 #include "components/library/library_widgets.hpp" /* metaSeparator */
 #include "components/playlist/playlist_model.hpp"
 #include "components/playlist/sorting.h"
 #include "input_manager.hpp"
+#include "main_interface.hpp"                   /* dropEventPlay */
 #include "util/customwidgets.hpp"                /* QElidingLabel */
 #include "util/theme.hpp"
 #include "util/redesign_icons.hpp"
@@ -41,7 +42,6 @@
 #include <QAccessibleWidget>
 #include <QApplication>
 #include <QDesktopWidget>
-#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QIconEngine>
 #include <QImageReader>
@@ -158,15 +158,6 @@ ArtView::ArtView( int _stripe, int _radius, QWidget *parent, bool _onVideo )
 {
 }
 
-/* a video arriving or leaving (VideoWidget::setHost) changes what is
- * painted under the controls */
-void ArtView::childEvent( QChildEvent *e )
-{
-    if( e->added() || e->removed() )
-        update();
-    QWidget::childEvent( e );
-}
-
 /* every info update calls this: crop again only when the art changes */
 void ArtView::setArt( const QPixmap &pixmap )
 {
@@ -202,20 +193,6 @@ void ArtView::paintEvent( QPaintEvent * )
         const QSizeF s = QSizeF( scaled.size() ) / dpr;
         p.drawPixmap( QPointF( ( width() - s.width() ) / 2, ( height() - s.height() ) / 2 ),
                       scaled );
-    }
-    if( onVideo )
-    {
-        /* a video in here is a native window cut around the other children
-         * (VideoWidget::fitHost): under them, the video's black, so they
-         * sit on the picture's bars and not on a patch of placeholder */
-        const QList<QWidget *> kids = findChildren<QWidget *>( QString(), Qt::FindDirectChildrenOnly );
-        bool video = false;
-        foreach( QWidget *c, kids )
-            video |= c->isVisible() && c->internalWinId();
-        if( video )
-            foreach( QWidget *c, kids )
-                if( !c->internalWinId() )
-                    p.fillRect( c->geometry(), t->color( Theme::VideoSurface ) );
     }
     p.setClipping( false );
     p.setPen( QPen( t->ink( InkAlpha::Border ), Size::Hairline ) );
@@ -973,6 +950,7 @@ MiniPlayer::MiniPlayer( intf_thread_t *_p_i, NowPlayingInfo *_info, QWidget *par
     setWindowTitle( qtr( "Mini player" ) );
     setWindowIcon( QApplication::windowIcon() );
     setFixedSize( t->px( MiniW ), t->px( MiniH ) );
+    setAcceptDrops( true );   /* it stands in for the hidden main window */
     /* Theme leaves a window's size to it */
     connect( t, &Theme::changed, this, [this]() {
         setFixedSize( Theme::instance()->px( NowPlaying::MiniW ), Theme::instance()->px( NowPlaying::MiniH ) );
@@ -984,18 +962,22 @@ MiniPlayer::MiniPlayer( intf_thread_t *_p_i, NowPlayingInfo *_info, QWidget *par
 
     /* the video's place: dark in both themes */
     art = new ArtView( ThumbStripe, 0, this, true );
-    QGridLayout *overlay = new QGridLayout( art );
-    const int inset = t->px( MiniRestoreEdge );
-    overlay->setContentsMargins( inset, inset, inset, inset );
-    QToolButton *restore = makeIconButton( p_intf, RedesignIcons::IconExpand, qtr( "Restore" ),
-                                           "Esc", MiniRestoreChip, art );
-    /* a round chip, white glyph, in both themes (like the player header's back) */
+    l->addWidget( art, 1 );
+    /* Restore: a translucent round chip over the picture, so a window of its
+     * own (the video is a native window, as for the player header's back) */
+    chip = new OverlayWindow( this, OverlayWindow::TakeInput );
+    chip->setWindowFlags( chip->windowFlags() & ~Qt::WindowDoesNotAcceptFocus );
+    chip->setObjectName( "miniPlayer" );   /* its keys are the mini player's (ButtonKeys) */
+    restore = makeIconButton( p_intf, RedesignIcons::IconExpand, qtr( "Restore" ),
+                              "Esc", MiniRestoreChip, chip );
+    /* white glyph in both themes (like the player header's back) */
     restore->setIcon( Theme::themedIcon( RedesignIcons::IconExpand, Theme::OnVideo ) );
     restore->setIconSize( QSize( t->px( MiniRestoreGlyph ), t->px( MiniRestoreGlyph ) ) );
     restore->setProperty( "np", "overlay" );
+    restore->installEventFilter( this );   /* its Tab and Shift+Tab, back into this window */
     connect( restore, &QToolButton::clicked, this, &MiniPlayer::restoreRequested );
-    overlay->addWidget( restore, 0, 0, Qt::AlignTop | Qt::AlignRight );
-    l->addWidget( art, 1 );
+    chipHost = new OverlayHost( art, this );
+    connect( chipHost, &OverlayHost::changed, this, &MiniPlayer::placeChip );
 
     l->addWidget( new ThinSeekBar( p_intf, this ) );
 
@@ -1026,6 +1008,8 @@ MiniPlayer::MiniPlayer( intf_thread_t *_p_i, NowPlayingInfo *_info, QWidget *par
     fade->setStartValue( 0.0 );
     fade->setEndValue( 1.0 );
     fade->setEasingCurve( OverlayWindow::enterCurve() );
+    connect( fade, &QVariantAnimation::valueChanged, this,
+             [this]( const QVariant &v ) { chip->setWindowOpacity( v.toReal() ); } );
 
     /* where it was last time, or the bottom-right corner of the work area */
     if( !restoreGeometry( getSettings()->value( "MiniPlayer/geometry" ).toByteArray() ) )
@@ -1040,6 +1024,7 @@ void MiniPlayer::popIn()
 {
     const int ms = Theme::instance()->duration( Theme::MiniPlayer );
     setWindowOpacity( ms > 0 ? 0.0 : 1.0 );
+    chip->setWindowOpacity( windowOpacity() );
     /* the keys to the window, not its first button (no focus ring on
      * open): Tab reaches Restore, Esc and the hotkeys work at once */
     setFocus( Qt::OtherFocusReason );
@@ -1059,6 +1044,64 @@ void MiniPlayer::refresh()
     art->setArt( info->art );
     setWindowTitle( info->title.isEmpty() ? qtr( "Mini player" )
                                           : qtr( "%1 - Mini player" ).arg( info->title ) );
+}
+
+/* top right of the picture, while it shows */
+void MiniPlayer::placeChip()
+{
+    if( !chipHost->targetShown() )
+    {
+        chip->giveFocusBack();
+        chip->hide();
+        return;
+    }
+    const int inset = Theme::instance()->px( NowPlaying::MiniRestoreEdge );
+    const QRect r = chipHost->targetRect();
+    const QRect c( QPoint( r.width() - inset - restore->width(), inset ), restore->size() );
+    chip->setGeometry( QStyle::visualRect( layoutDirection(), QRect( QPoint(), r.size() ), c )
+                       .translated( r.topLeft() ) );
+    restore->move( 0, 0 );
+    chip->show();
+}
+
+/* the last control Tab reaches in this window */
+QWidget *MiniPlayer::lastTabStop()
+{
+    for( QWidget *w = previousInFocusChain(); w != this; w = w->previousInFocusChain() )
+        if( isAncestorOf( w ) && w->isEnabled() && w->isVisibleTo( this )
+         && ( w->focusPolicy() & Qt::TabFocus ) )
+            return w;
+    return NULL;
+}
+
+/* Restore comes first in the tab order: Tab from the window or the last
+ * control, Shift+Tab from the first, go to its window */
+bool MiniPlayer::focusNextPrevChild( bool next )
+{
+    const QWidget *f = QApplication::focusWidget();
+    if( chip->isVisible()
+     && ( next ? ( !f || f == this || f == lastTabStop() ) : f == firstTabStop( this ) ) )
+    {
+        restore->setFocus( next ? Qt::TabFocusReason : Qt::BacktabFocusReason );
+        chip->activateWindow();
+        return true;
+    }
+    return QWidget::focusNextPrevChild( next );
+}
+
+bool MiniPlayer::eventFilter( QObject *o, QEvent *e )
+{
+    if( o != restore || e->type() != QEvent::KeyPress )
+        return QWidget::eventFilter( o, e );
+    const QKeyEvent *ke = static_cast<QKeyEvent *>( e );
+    const bool tab = ke->key() == Qt::Key_Tab && ke->modifiers() == Qt::NoModifier;
+    if( !tab && ke->key() != Qt::Key_Backtab )
+        return false;
+    chip->giveFocusBack();
+    QWidget *w = tab ? firstTabStop( this ) : lastTabStop();
+    if( w )
+        w->setFocus( tab ? Qt::TabFocusReason : Qt::BacktabFocusReason );
+    return true;
 }
 
 void MiniPlayer::keyPressEvent( QKeyEvent *e )
@@ -1082,6 +1125,23 @@ void MiniPlayer::mouseMoveEvent( QMouseEvent *e )
 {
     if( e->buttons() & Qt::LeftButton )
         move( e->globalPos() - dragOffset );
+}
+
+void MiniPlayer::dragEnterEvent( QDragEnterEvent *e )
+{
+    e->acceptProposedAction();
+}
+
+void MiniPlayer::dragMoveEvent( QDragMoveEvent *e )
+{
+    e->acceptProposedAction();
+}
+
+/* plays as a drop on the main window does */
+void MiniPlayer::dropEvent( QDropEvent *e )
+{
+    if( p_intf->p_sys->p_mi )
+        p_intf->p_sys->p_mi->dropEventPlay( e, true );
 }
 
 void MiniPlayer::paintEvent( QPaintEvent * )
