@@ -1200,6 +1200,8 @@ void ControlsWidget::toggleAdvanced()
     advControls->setVisible( !b_advancedVisible );
     /* its own state now: fitDeck takes it again only while it shows */
     advControls->setProperty( "deckDropped", false );
+    /* now: the caller's window minimum reads compactWidth's row hints */
+    fitDeck( width() );
     b_advancedVisible = !b_advancedVisible;
     emit advancedControlsToggled( b_advancedVisible );
 }

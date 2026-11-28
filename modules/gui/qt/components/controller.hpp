@@ -40,11 +40,12 @@
 /* The redesign's deck (DESIGN_SPEC 3); read only when the key is unset, so
  * saved layouts stay as they are. The DVD menu buttons (37) left the deck:
  * they are in the Playback menu and the toolbar editor. The expert controls
- * (A-B, frame, snapshot, record, aspect ratio) are in the deck itself, not
- * in the Advanced Controls row (39): every button shows while it fits, the
- * rest go to the deck's More menu (AbstractController::fitDeck). */
+ * (A-B, frame, snapshot, record, aspect ratio) are the Advanced Controls row
+ * (39), shown by View > Advanced Controls (DESIGN_SPEC principle 2); every
+ * item shows while it fits, the rest go to the deck's More menu
+ * (AbstractController::fitDeck). */
 #define MAIN_TB1_DEFAULT "38;65"
-#define MAIN_TB2_DEFAULT "0-2;3;1;4;32;20;19;13;14;11;12;41;65;26;42;9;10;27;7;32;35-4"
+#define MAIN_TB2_DEFAULT "0-2;3;1;4;32;20;19;39;65;26;42;9;10;27;7;32;35-4"
 #define ADV_TB_DEFAULT "13;14;11;12;41"
 #define INPT_TB_DEFAULT "43;33-4;44"
 #define FSC_TB_DEFAULT "0-2;3;1;4;32;20;19;13;14;11;12;41;65;26;42;9;10;8;25;32;35-4"
