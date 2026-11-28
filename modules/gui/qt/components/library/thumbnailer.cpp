@@ -349,10 +349,12 @@ Thumbnailer::Thumbnailer( intf_thread_t *_p_intf, QObject *parent )
     connect( poll, &QTimer::timeout, this, &Thumbnailer::check );
     /* one process started per event loop turn: each CreateProcess holds
      * the GUI thread for some ms (more under an antivirus), and probes that
-     * end or are asked together would start theirs in one turn */
+     * end or are asked together would start theirs in one turn. Not 0: a
+     * zero timer is a posted event, and Qt sends those, the next starts
+     * among them, in one go without reading the window's messages */
     starter = new QTimer( this );
     starter->setSingleShot( true );
-    starter->setInterval( 0 );
+    starter->setInterval( 1 );
     connect( starter, &QTimer::timeout, this, &Thumbnailer::startNext );
 
     connect( RecentsMRL::getInstance( p_intf ), &RecentsMRL::changed,
