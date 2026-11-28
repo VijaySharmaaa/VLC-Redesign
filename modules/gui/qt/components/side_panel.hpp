@@ -40,9 +40,9 @@ class SidePanel : public QWidget
 {
 public:
     SidePanel( QBoxLayout *dock, QWidget *over );
-    void setVisible( bool ) Q_DECL_OVERRIDE;   /* a drawer shows under the open dialogs */
-
 protected:
+    /* a drawer stays under the open dialogs */
+    bool nativeEvent( const QByteArray &, void *, long * ) Q_DECL_OVERRIDE;
     /* the width and the mode for a breakpoint; true when the mode changed */
     bool setDocked( bool drawer, int width );
     /* enter slides (unless motion is off); exit is instant, a hide() */

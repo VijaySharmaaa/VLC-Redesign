@@ -19,6 +19,7 @@
 #include "components/side_panel.hpp"
 #include "components/overlay_host.hpp"
 #include "util/theme.hpp"
+#include "util/qvlcframe.hpp"
 
 #include <QBoxLayout>
 #include <QDialog>
@@ -89,17 +90,26 @@ bool SidePanel::setDocked( bool toDrawer, int width )
     return changed;
 }
 
-void SidePanel::setVisible( bool visible )
+/* Every z-order change of the drawer (its show, the raise() and the
+ * activation that give it the keys, a click on it) put it above the
+ * dialogs open over the main window */
+bool SidePanel::nativeEvent( const QByteArray &type, void *message, long *result )
 {
-    const bool wasVisible = isVisible();
-    QWidget::setVisible( visible );
-    if( visible && !wasVisible && drawer )
-        keepDialogsAbove();
+#ifdef _WIN32
+    const MSG *msg = static_cast<MSG *>( message );
+    if( drawer && msg->message == WM_WINDOWPOSCHANGED )
+    {
+        const WINDOWPOS *pos = reinterpret_cast<const WINDOWPOS *>( msg->lParam );
+        if( !( pos->flags & SWP_NOZORDER ) || ( pos->flags & SWP_SHOWWINDOW ) )
+            keepDialogsAbove();
+    }
+#endif
+    return QWidget::nativeEvent( type, message, result );
 }
 
-/* Windows puts a window it shows on top of its owner's other windows: the
- * drawer, a panel of the main window, would cover the dialogs open over it
- * (Errors, Go to Time). They move back above it, in their order, right
+/* The drawer, a panel of the main window, must not cover the windows open
+ * over it (Errors, Go to Time, Preferences, Media Information...): those
+ * between it and the main window move back above it, in their order, right
  * under whatever was above it: never above another application's window,
  * and nothing is activated. The overlays stay under the drawer. */
 void SidePanel::keepDialogsAbove()
@@ -108,14 +118,20 @@ void SidePanel::keepDialogsAbove()
     const HWND self = reinterpret_cast<HWND>( winId() );
     const HWND owner = GetWindow( self, GW_OWNER );
     QList<HWND> dialogs;   /* the top one first */
-    for( HWND h = GetWindow( self, GW_HWNDNEXT ); h != NULL; h = GetWindow( h, GW_HWNDNEXT ) )
-        if( GetWindow( h, GW_OWNER ) == owner && IsWindowVisible( h )
-         && qobject_cast<QDialog *>( QWidget::find( reinterpret_cast<WId>( h ) ) ) )
+    for( HWND h = GetWindow( self, GW_HWNDNEXT ); h != NULL && h != owner;
+         h = GetWindow( h, GW_HWNDNEXT ) )
+    {
+        QWidget *w = IsWindowVisible( h ) ? QWidget::find( reinterpret_cast<WId>( h ) ) : NULL;
+        if( qobject_cast<QDialog *>( w ) || dynamic_cast<QVLCFrame *>( w )
+         || dynamic_cast<QVLCMW *>( w ) )
             dialogs << h;
+    }
     foreach( HWND h, dialogs )
     {
         const HWND above = GetWindow( self, GW_HWNDPREV );
-        SetWindowPos( h, above ? above : HWND_TOP, 0, 0, 0, 0,
+        /* after a topmost window (the taskbar) a dialog would turn topmost */
+        const bool top = !above || ( GetWindowLong( above, GWL_EXSTYLE ) & WS_EX_TOPMOST );
+        SetWindowPos( h, top ? HWND_TOP : above, 0, 0, 0, 0,
                       SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER );
     }
 #endif
