@@ -34,6 +34,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
+#include <QDesktopWidget>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -211,9 +212,8 @@ void ErrorsDialog::add( const QString& title, const QString& text )
     if( entries.count() >= MaxEntries )
         entries.removeFirst();
     entries.append( qMakePair( title, text ) );
-    /* hidden, the text is built on show (showEvent) */
-    if( isVisible() )
-        updateBody();
+    /* built before show: the dialog opens centred at its fitted height */
+    updateBody();
     if ( var_InheritBool( p_intf, "qt-error-dialogs" ) )
     {
         /* errors show: the box may still say hidden from before a Reset */
@@ -224,12 +224,6 @@ void ErrorsDialog::add( const QString& title, const QString& text )
             ( retryButton->isHidden() ? closeButton : retryButton )->setFocus();
         show();
     }
-}
-
-void ErrorsDialog::showEvent( QShowEvent *event )
-{
-    updateBody();
-    QVLCDialog::showEvent( event );
 }
 
 void ErrorsDialog::applyTheme()
@@ -290,6 +284,24 @@ void ErrorsDialog::updateBody()
     body->setText( html.join( QLatin1String( "<br><br>" ) ) );
     /* screen readers get the text without the MRL's break marks */
     body->setAccessibleName( plain.join( QLatin1String( "\n\n" ) ) );
+
+    /* as tall as the details (1.6.5), up to 60% of the screen; past that
+     * they scroll; after Clear it keeps its size */
+    if( entries.isEmpty() )
+        return;
+    ensurePolished();
+    layout()->activate();  /* the title's new text may have changed its lines */
+    const QRect work = QApplication::desktop()->availableGeometry( this );
+    const int rest = height() - scroll->height();
+    const int h = qMin( rest + body->heightForWidth( scroll->width() ), work.height() * 3 / 5 );
+    /* the scroll area's own minimum (its scroll bar's) is taller than a line */
+    scroll->setMinimumHeight( h - rest );
+    layout()->activate();  /* else resize() clamps to the old minimum */
+    resize( width(), h );
+    /* grown while shown: keep the bottom edge on the screen */
+    const QRect frame = frameGeometry();
+    if( isVisible() && frame.bottom() > work.bottom() )
+        move( x(), qMax( work.top(), y() - ( frame.bottom() - work.bottom() ) ) );
 }
 
 void ErrorsDialog::close()

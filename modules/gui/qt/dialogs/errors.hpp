@@ -41,8 +41,6 @@ class ErrorsDialog : public QVLCDialog, public Singleton<ErrorsDialog>
 public:
 
     void addError( const QString&, const QString&, bool fromCore = false );
-protected:
-    void showEvent( QShowEvent * ) override;
 private:
     virtual ~ErrorsDialog();
     ErrorsDialog( intf_thread_t * );
