@@ -1581,7 +1581,7 @@ void MainInterface::togglePlaylist()
         /* the panel beside the content; the playlistWidget page stays in
          * the stack for the separate window, no longer shown here */
         /* from what is on screen: full screen hides the panel */
-        playlistVisible = !( playlistPanel && playlistPanel->isVisible() );
+        playlistVisible = !( playlistPanel && playlistPanel->isOpen() );
         showPlaylistPanel( playlistVisible );
         if( !playlistVisible )   /* closed by the user, not stepped aside */
             playlistPanel->clearFilter();

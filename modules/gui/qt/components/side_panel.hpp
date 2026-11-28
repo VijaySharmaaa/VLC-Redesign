@@ -40,7 +40,14 @@ class SidePanel : public QWidget
 {
 public:
     SidePanel( QBoxLayout *dock, QWidget *over );
+    /* a drawer, a window of its own, shows only with the main window */
+    void setVisible( bool ) Q_DECL_OVERRIDE;
+    /* shown, or waiting for the hidden main window */
+    bool isOpen() const { return isVisible() || heldBack; }
 protected:
+    /* the drawer goes and comes back with the main window (mini player,
+     * boss key, tray): Windows hides no owned window with its owner */
+    bool eventFilter( QObject *, QEvent * ) Q_DECL_OVERRIDE;
     /* a drawer stays under the open dialogs */
     bool nativeEvent( const QByteArray &, void *, long * ) Q_DECL_OVERRIDE;
     /* the width and the mode for a breakpoint; true when the mode changed */
@@ -69,6 +76,7 @@ private:
     OverlayHost *host;
     int fullWidth;
     int shownWidth;
+    bool heldBack;          /* a drawer shown while the main window is hidden */
 };
 
 #endif

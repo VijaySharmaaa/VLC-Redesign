@@ -332,7 +332,7 @@ void PlaylistPanel::updateCount()
 
 void PlaylistPanel::setOpen( bool open )
 {
-    if( open == isVisible() )
+    if( open == isOpen() )
         return;
     if( !open )
     {
@@ -346,7 +346,7 @@ void PlaylistPanel::setOpen( bool open )
     show();
     slideIn();
     view->scrollTo( model->currentIndex() );
-    if( drawer )
+    if( drawer && isVisible() )   /* not held back behind the mini player */
     {
         /* a window of its own: take the keys, Esc gives them back */
         raise();
@@ -399,7 +399,7 @@ bool PlaylistPanel::eventFilter( QObject *obj, QEvent *e )
             return true;
         }
     }
-    return QWidget::eventFilter( obj, e );
+    return SidePanel::eventFilter( obj, e );
 }
 
 void PlaylistPanel::dragEnterEvent( QDragEnterEvent *e )

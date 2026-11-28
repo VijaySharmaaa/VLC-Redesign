@@ -36,12 +36,14 @@ using namespace RedesignTokens;
 SidePanel::SidePanel( QBoxLayout *_dock, QWidget *over )
     : QWidget( _dock ? _dock->parentWidget() : NULL ), dock( _dock ),
       dockParent( _dock ? _dock->parentWidget() : NULL ), content( NULL ), slide( NULL ),
-      drawer( false ), host( NULL ), fullWidth( 0 ), shownWidth( 0 )
+      drawer( false ), host( NULL ), fullWidth( 0 ), shownWidth( 0 ), heldBack( false )
 {
     hide();
     content = new QWidget( this );
     if( !dock )
         return;
+
+    dockParent->window()->installEventFilter( this );
 
     /* the drawer's shadow is see-through; paintEvent fills the panel */
     setAttribute( Qt::WA_TranslucentBackground );
@@ -88,6 +90,29 @@ bool SidePanel::setDocked( bool toDrawer, int width )
     slide->stop();
     setShownWidth( fullWidth );
     return changed;
+}
+
+void SidePanel::setVisible( bool visible )
+{
+    heldBack = visible && drawer && !dockParent->window()->isVisible();
+    QWidget::setVisible( visible && !heldBack );
+}
+
+bool SidePanel::eventFilter( QObject *obj, QEvent *e )
+{
+    /* not a minimised window's (spontaneous): Windows hides and shows the
+     * owned windows with it */
+    if( drawer && obj == dockParent->window() && !e->spontaneous() )
+    {
+        if( e->type() == QEvent::Hide && isVisible() )
+        {
+            hide();
+            heldBack = true;
+        }
+        else if( e->type() == QEvent::Show && heldBack )
+            show();
+    }
+    return QWidget::eventFilter( obj, e );
 }
 
 /* Every z-order change of the drawer (its show, the raise() and the
