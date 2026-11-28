@@ -34,6 +34,7 @@ class QCheckBox;
 class QPushButton;
 class QLabel;
 class QScrollArea;
+class QTimer;
 
 class ErrorsDialog : public QVLCDialog, public Singleton<ErrorsDialog>
 {
@@ -56,6 +57,7 @@ private:
     QScrollArea *scroll;
     QPushButton *retryButton, *closeButton, *clearButton;
     QCheckBox *stopShowing;
+    QTimer *fitTimer; /* a queued updateBody while shown */
     enum { MaxEntries = 50 }; /* the newest errors kept */
     QList<QPair<QString, QString> > entries; /* title, text */
     input_item_t *failedItem; /* held: the item whose open failed */

@@ -44,6 +44,7 @@
 #include <QScrollArea>
 #include <QSignalBlocker>
 #include <QTextDocument>
+#include <QTimer>
 
 #include <vlc_input.h>
 #include <vlc_playlist.h>
@@ -168,6 +169,11 @@ ErrorsDialog::ErrorsDialog( intf_thread_t *_p_intf )
     connect( stopShowing, &QCheckBox::toggled, this, &ErrorsDialog::dontShow );
     /* the glyph and the MRL colour follow the theme and the screen scale */
     connect( t, &Theme::changed, this, &ErrorsDialog::applyTheme );
+    /* shown, a burst of errors (a playlist of dead files) is laid out once */
+    fitTimer = new QTimer( this );
+    fitTimer->setSingleShot( true );
+    fitTimer->setInterval( 0 );
+    connect( fitTimer, &QTimer::timeout, this, &ErrorsDialog::updateBody );
     applyTheme();
 }
 
@@ -212,16 +218,21 @@ void ErrorsDialog::add( const QString& title, const QString& text )
     if( entries.count() >= MaxEntries )
         entries.removeFirst();
     entries.append( qMakePair( title, text ) );
-    /* built before show: the dialog opens centred at its fitted height */
-    updateBody();
+    /* hidden, nothing is laid out: the text is built when it opens */
     if ( var_InheritBool( p_intf, "qt-error-dialogs" ) )
     {
         /* errors show: the box may still say hidden from before a Reset */
         QSignalBlocker blocker( stopShowing );
         stopShowing->setChecked( false );
-        /* on open: the keys on Retry when it is offered, else on Close */
         if( !isVisible() )
+        {
+            /* built before show: the dialog opens centred at its fitted height */
+            updateBody();
+            /* on open: the keys on Retry when it is offered, else on Close */
             ( retryButton->isHidden() ? closeButton : retryButton )->setFocus();
+        }
+        else if( !fitTimer->isActive() )
+            fitTimer->start();
         show();
     }
 }
@@ -241,6 +252,7 @@ void ErrorsDialog::updateBody()
     /* shortcut: the MRL is found as a quoted word, as the core's "unable
      * to open the MRL '%s'" puts it; mark it up if other messages need it */
     static const QRegularExpression quoted( QStringLiteral( "'(\\S+)'" ) );
+    fitTimer->stop();  /* built now: a queued fit would redo it */
     Theme *t = Theme::instance();
     const QString mono = QString( "<span style=\"font-family:'%1'; color:%2\">" )
                              .arg( t->font( Theme::Mono ).family(),
@@ -298,6 +310,9 @@ void ErrorsDialog::updateBody()
     scroll->setMinimumHeight( h - rest );
     layout()->activate();  /* else resize() clamps to the old minimum */
     resize( width(), h );
+    /* the fit is where it opens, not a floor: past the scroll area's own
+     * minimum the user can make it shorter and the details scroll */
+    scroll->setMinimumHeight( qMin( h - rest, scroll->minimumSizeHint().height() ) );
     /* grown while shown: keep the bottom edge on the screen */
     const QRect frame = frameGeometry();
     if( isVisible() && frame.bottom() > work.bottom() )
