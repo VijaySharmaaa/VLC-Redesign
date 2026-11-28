@@ -742,13 +742,15 @@ void HomePage::layoutForWidth()
     const int textMargin = table->style()->pixelMetric( QStyle::PM_FocusFrameHMargin, 0, table ) + 1;
     when += 2 * textMargin + t->px( Home::ColumnGap ) / 2 + t->px( Home::RowPadX );
     table->header()->resizeSection( WhenCol, when );
-    /* the path takes the room the titles leave, never less than the design's
-     * width: the title column stretches over the rest */
+    /* the path takes the design's width, or its text's, but gives way to
+     * the titles when the page is narrow (a docked playlist), down to half
+     * of what the two share: the title column stretches over the rest */
     const int title = t->px( Home::RowPadX ) + t->px( Home::IconCol ) + titleW
                     + 2 * textMargin + cellPad;
-    const int path = qMin( pathW + 2 * textMargin + cellPad, avail - title - duration - when );
-    table->header()->resizeSection( PathCol,
-        qMax( t->px( small ? Home::PathColS : Home::PathColL ) + cellPad, path ) );
+    const int shared = avail - duration - when;
+    const int path = qMax( t->px( small ? Home::PathColS : Home::PathColL ) + cellPad,
+                           pathW + 2 * textMargin + cellPad );
+    table->header()->resizeSection( PathCol, qMin( path, qMax( shared - title, shared / 2 ) ) );
 }
 
 void HomePage::play( const QString &mrl, bool resume )
