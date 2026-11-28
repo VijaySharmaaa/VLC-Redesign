@@ -52,6 +52,8 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QStyledItemDelegate>
+#include <QHelpEvent>
+#include <QToolTip>
 
 /************************************************************************
  * Single panels
@@ -527,17 +529,29 @@ public:
             p->drawLine( QPointF( card.left(), cell.top() + .5 ),
                          QPointF( card.right(), cell.top() + .5 ) );
         }
-        /* the key after the card's inset, the value after the key's gap */
-        const int padX = t->px( Dialogs::InfoRowPadX );
         const bool key = index.column() == 0;
-        const QRect text = QStyle::visualRect( dir, cell,
-                cell.adjusted( key ? padX : 0, 0, key ? -t->px( Dialogs::InfoKeyGap ) : -padX, 0 ) );
         p->setFont( t->font( Theme::Body ) );
         p->setPen( t->color( key ? Theme::Mute : Theme::Text ) );
+        const QRect text = textRect( option, key );
         p->drawText( text, QStyle::visualAlignment( dir, Qt::AlignLeading | Qt::AlignVCenter ),
                      p->fontMetrics().elidedText( index.data().toString(), Qt::ElideRight,
                                                   text.width() ) );
         p->restore();
+    }
+
+    /* a cut key or value shows in full in a tooltip */
+    bool helpEvent( QHelpEvent *e, QAbstractItemView *view,
+                    const QStyleOptionViewItem &option, const QModelIndex &index ) override
+    {
+        if( e->type() != QEvent::ToolTip || !index.parent().isValid() )
+            return QStyledItemDelegate::helpEvent( e, view, option, index );
+        const QString s = index.data().toString();
+        if( QFontMetrics( Theme::instance()->font( Theme::Body ) ).width( s )
+            > textRect( option, index.column() == 0 ).width() )
+            QToolTip::showText( e->globalPos(), s, view );
+        else
+            QToolTip::hideText();
+        return true;
     }
 
     QSize sizeHint( const QStyleOptionViewItem &, const QModelIndex &index ) const override
@@ -558,6 +572,18 @@ public:
         return QSize( w, qMax( fm.height() + 2 * t->px( Dialogs::InfoRowPadY ),
                                index.data( Qt::SizeHintRole ).toSize().height() ) );
     }
+
+private:
+    /* the key after the card's inset, the value after the key's gap */
+    static QRect textRect( const QStyleOptionViewItem &option, bool key )
+    {
+        using namespace RedesignTokens;
+        const Theme *t = Theme::instance();
+        const QRect cell = option.rect;
+        const int padX = t->px( Dialogs::InfoRowPadX );
+        return QStyle::visualRect( option.direction, cell,
+                cell.adjusted( key ? padX : 0, 0, key ? -t->px( Dialogs::InfoKeyGap ) : -padX, 0 ) );
+    }
 };
 
 /* The Codec and Statistics trees: cards of rows, no header, decoration,
@@ -573,6 +599,10 @@ static void setupInfoCards( QTreeWidget *tree )
     tree->setIndentation( 0 );
     tree->setSelectionMode( QAbstractItemView::NoSelection );
     tree->setItemDelegate( new InfoCardDelegate( tree ) );
+    /* the cards sit on the dialog's surface, not the tab pane's panel, so
+     * the Dim headings keep their contrast (2.1.4) */
+    tree->parentWidget()->setBackgroundRole( QPalette::Base );
+    tree->parentWidget()->setAutoFillBackground( true );
 }
 
 /**
@@ -738,15 +768,19 @@ InputStatsPanel::InputStatsPanel( QWidget *parent ): QWidget( parent )
     statsView->setFrameStyle( QFrame::NoFrame );
     statsView->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
     input_bitrate_graph->setSizeHint( 1, QSize(0, 100) );
-    QString graphlabel =
-            QString( "<font style=\"color:%1\">%2</font><br/>%3" )
-            .arg( Theme::instance()->color( Theme::Accent ).name() )
-            .arg( qtr("Last 60 seconds") )
-            .arg( qtr("Overall") );
     /* inside the card's inset, as the rows' text */
     const int padX = Theme::instance()->px( RedesignTokens::Dialogs::InfoRowPadX );
     const int padY = Theme::instance()->px( RedesignTokens::Dialogs::InfoRowPadY );
-    QLabel *graphLabel = new QLabel( graphlabel );
+    QLabel *graphLabel = new QLabel;
+    /* the accent as text: AccentText, readable on the light card */
+    auto applyTheme = [graphLabel]() {
+        graphLabel->setText( QString( "<font style=\"color:%1\">%2</font><br/>%3" )
+                .arg( Theme::instance()->color( Theme::AccentText ).name() )
+                .arg( qtr("Last 60 seconds") )
+                .arg( qtr("Overall") ) );
+    };
+    applyTheme();
+    connect( Theme::instance(), &Theme::changed, graphLabel, applyTheme );
     graphLabel->setContentsMargins( padX, padY, 0, padY );
     QWidget *graph = new QWidget;
     QHBoxLayout *graphLayout = new QHBoxLayout( graph );
