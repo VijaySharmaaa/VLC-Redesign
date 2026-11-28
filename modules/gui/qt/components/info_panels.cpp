@@ -625,6 +625,10 @@ static void setupInfoCards( QTreeWidget *tree )
     tree->setColumnCount( 2 );
     tree->setHeaderHidden( true );
     tree->header()->setSectionResizeMode( 0, QHeaderView::ResizeToContents );
+    /* the values take what the keys leave, elided with a tooltip: the
+     * stretched last section never gets narrower than its last size set by
+     * hand, the default 100 px, which a narrow dialog cannot fit */
+    tree->header()->resizeSection( 1, 0 );
     tree->setRootIsDecorated( false );
     tree->setItemsExpandable( false );
     tree->setIndentation( 0 );
