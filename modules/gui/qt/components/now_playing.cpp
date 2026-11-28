@@ -827,7 +827,14 @@ AudioModePage::AudioModePage( intf_thread_t *_p_i, NowPlayingInfo *_info, QWidge
     tracks = new QListView( this );
     tracks->setProperty( "np", "tracks" );
     tracks->setAccessibleName( qtr( "Tracks" ) );
-    tracks->setModel( PLModel::getPLModel( p_intf ) );
+    /* not the shared model: the playlist window's sources (Media Library,
+     * My Videos...) rebuild that one on their own node */
+    playlist_Lock( THEPL );
+    playlist_item_t *root = THEPL->p_playing;
+    playlist_Unlock( THEPL );
+    model = new PLModel( THEPL, p_intf, root, this );
+    followEdits( PLModel::getPLModel( p_intf ) );
+    tracks->setModel( model );
     tracks->setItemDelegate( new TrackDelegate( p_intf, tracks ) );
     tracks->setUniformItemSizes( true );        /* 10,000 rows: no per-row size query */
     tracks->setEditTriggers( QAbstractItemView::NoEditTriggers );
@@ -835,11 +842,11 @@ AudioModePage::AudioModePage( intf_thread_t *_p_i, NowPlayingInfo *_info, QWidge
     tracks->setMouseTracking( true );
     tracks->setFrameShape( QFrame::NoFrame );
     connect( tracks, &QListView::activated, this, [this]( const QModelIndex &index ) {
-        PLModel::getPLModel( p_intf )->activateItem( index );
+        model->activateItem( index );
     } );
     /* a hidden page's list still has its unlaid-out size, where scrolling
      * would leave a stale offset: showEvent scrolls instead */
-    connect( PLModel::getPLModel( p_intf ), &VLCModel::currentIndexChanged, tracks,
+    connect( model, &VLCModel::currentIndexChanged, tracks,
              [this]( const QModelIndex &index ) {
                  if( tracks->isVisible() )
                      tracks->scrollTo( index );
@@ -899,7 +906,14 @@ void AudioModePage::fitArt()
 void AudioModePage::showEvent( QShowEvent *e )
 {
     QWidget::showEvent( e );
-    tracks->scrollTo( PLModel::getPLModel( p_intf )->currentIndex() );
+    tracks->scrollTo( model->currentIndex() );
+}
+
+/* moves, sorts and searches are not playlist events: follow the views
+ * that make them (the shared model, the docked playlist) */
+void AudioModePage::followEdits( PLModel *other )
+{
+    connect( other, &PLModel::mainEdited, model, &PLModel::followMain );
 }
 
 void AudioModePage::resizeEvent( QResizeEvent *e )

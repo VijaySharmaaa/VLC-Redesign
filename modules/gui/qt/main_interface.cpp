@@ -1668,6 +1668,8 @@ void MainInterface::showPlaylistPanel( bool b_show )
                  playlistPanel, &PlaylistPanel::setBreakpoint );
         connect( playlistPanel, &PlaylistPanel::closeRequested,
                  this, &MainInterface::togglePlaylist );
+        if( audioPage )
+            audioPage->followEdits( playlistPanel->plModel() );
     }
     playlistPanel->setOpen( b_show );
     THEDP->setPanelShown( PLAYLIST_ACTION, b_show );

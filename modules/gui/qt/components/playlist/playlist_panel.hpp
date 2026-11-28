@@ -52,6 +52,7 @@ public:
      * skip the hidden items with nothing on screen */
     void clearFilter();
 
+    PLModel *plModel() const { return model; }
 public slots:
     void setBreakpoint( BreakpointWatcher::Size );
 

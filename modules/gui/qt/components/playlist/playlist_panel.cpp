@@ -244,7 +244,7 @@ PlaylistPanel::PlaylistPanel( intf_thread_t *_p_intf, QBoxLayout *_dock, QWidget
         if( !model->mainFiltered( text ) )
             model->filter( text, QModelIndex(), true );
     } );
-    /* the shared model (the playlist window, audio mode's tracks) and this
+    /* the shared model (the playlist window, the menus) and this
      * one show the same order and filter, while it shows the main playlist */
     PLModel *shared = PLModel::getPLModel( p_intf );
     connect( model, &PLModel::mainEdited, shared, &PLModel::followMain );

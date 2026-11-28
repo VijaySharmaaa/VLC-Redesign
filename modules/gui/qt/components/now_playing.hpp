@@ -32,6 +32,7 @@ class QTimer;
 class QPainter;
 class QRectF;
 class QListView;
+class PLModel;
 class QToolButton;
 class QBoxLayout;
 class QGridLayout;
@@ -156,6 +157,7 @@ class AudioModePage : public QWidget
     Q_OBJECT
 public:
     AudioModePage( intf_thread_t *, NowPlayingInfo *, QWidget *parent );
+    void followEdits( PLModel * );
 public slots:
     void setBreakpoint( BreakpointWatcher::Size );
 signals:
@@ -176,6 +178,7 @@ private:
     QLabel *formatChip, *yearChip, *title;
     QElidingLabel *meta;
     QListView *tracks;
+    PLModel *model;     /* its own, on the main playlist */
     QWidget *spectrum;
     BreakpointWatcher::Size breakpoint;
     int artMax;
