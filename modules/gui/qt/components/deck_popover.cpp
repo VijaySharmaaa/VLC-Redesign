@@ -41,6 +41,7 @@
 #include <QListWidget>
 #include <QLocale>
 #include <QMenu>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPointer>
 #include <QPropertyAnimation>
@@ -147,8 +148,6 @@ namespace
             : QFrame( _anchor->window(), Qt::Popup ), anchor( _anchor )
         {
             setAttribute( Qt::WA_DeleteOnClose );
-            /* a click on the button that opened it only closes it */
-            setAttribute( Qt::WA_NoMouseReplay );
             setProperty( "role", "popover" );
             setOpen( true );
             /* a toolbar rebuild deletes the button: forget it, then close */
@@ -182,6 +181,16 @@ namespace
         }
 
     protected:
+        /* a click on the button that opened it only closes it; set here as
+         * QMenu does: QApplication clears the attribute on every mouse event */
+        void mousePressEvent( QMouseEvent *e ) Q_DECL_OVERRIDE
+        {
+            if( anchor && !rect().contains( e->pos() )
+             && QRect( anchor->mapToGlobal( QPoint( 0, 0 ) ), anchor->size() ).contains( e->globalPos() ) )
+                setAttribute( Qt::WA_NoMouseReplay );
+            QFrame::mousePressEvent( e );
+        }
+
         void hideEvent( QHideEvent *e ) Q_DECL_OVERRIDE
         {
             setOpen( false );
@@ -297,7 +306,7 @@ namespace
      * actions VLCMenuBar::CreateChoicesMenu makes for the Audio and
      * Subtitle menus and trigger them: a choice applies at once. */
     void addChoices( QWidget *pop, QBoxLayout *column, const QString &title,
-                     const char *var, input_thread_t *p_input,
+                     const char *var, input_thread_t *p_input, InputManager *im,
                      const QHash<int, QString> &details )
     {
         const Theme *t = Theme::instance();
@@ -335,6 +344,17 @@ namespace
         };
         QObject::connect( list, &QListWidget::itemClicked, list, choose );
         QObject::connect( list, &QListWidget::itemActivated, list, choose );
+        /* a track picked elsewhere (menu, hotkey, another interface) */
+        QObject::connect( im, &InputManager::esChanged, list, [list, menu]() {
+            const QList<QAction *> actions = menu->actions();
+            for( int i = 0; i < actions.count() && i < list->count(); i++ )
+            {
+                const MenuItemData *data = actions[i]->findChild<MenuItemData *>();
+                if( data && data->p_obj )
+                    setChecked( list->item( i ),
+                                var_GetInteger( data->p_obj, data->psz_var ) == data->val.i_int );
+            }
+        } );
     }
 
     QBoxLayout *addColumn( QBoxLayout *columns )
@@ -367,7 +387,7 @@ QWidget *showTracksPopover( intf_thread_t *p_intf, QAbstractButton *anchor )
     columns->setSpacing( 0 );
 
     QBoxLayout *audio = addColumn( columns );
-    addChoices( pop, audio, qtr( "Audio track" ), "audio-es", p_input, details );
+    addChoices( pop, audio, qtr( "Audio track" ), "audio-es", p_input, THEMIM->getIM(), details );
     audio->addStretch( 1 );
 
     QFrame *divider = new QFrame( pop );
@@ -376,7 +396,7 @@ QWidget *showTracksPopover( intf_thread_t *p_intf, QAbstractButton *anchor )
     columns->addWidget( divider );
 
     QBoxLayout *subtitles = addColumn( columns );
-    addChoices( pop, subtitles, qtr( "Subtitles" ), "spu-es", p_input, details );
+    addChoices( pop, subtitles, qtr( "Subtitles" ), "spu-es", p_input, THEMIM->getIM(), details );
     subtitles->addSpacing( t->px( Deck::RowGap ) );
     QPushButton *addSubtitle = new QPushButton(
         Theme::themedIcon( RedesignIcons::IconAdd, Theme::AccentText ),
