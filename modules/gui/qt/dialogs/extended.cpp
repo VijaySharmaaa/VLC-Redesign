@@ -70,6 +70,8 @@ QScrollArea *scrolled( QWidget *page )
     QVBoxLayout *layout = new QVBoxLayout( inner );
     layout->setContentsMargins( pad, pad, pad, pad );
     layout->addWidget( page );
+    /* spare height collects below the page, not in its rows */
+    layout->addStretch( 1 );
     QScrollArea *area = new QScrollArea;
     area->setWidgetResizable( true );
     area->setFrameShape( QFrame::NoFrame );
