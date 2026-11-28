@@ -649,10 +649,12 @@ NowPlayingBar::NowPlayingBar( intf_thread_t *_p_i, NowPlayingInfo *_info, QWidge
 
 void NowPlayingBar::refresh()
 {
-    title->setText( info->title );
+    /* the track, not the "artist - title" name: the meta line has the artist */
+    const QString name = info->track.isEmpty() ? info->title : info->track;
+    title->setText( name );
     meta->setText( info->metaLine() );
     thumb->setArt( info->art );
-    setAccessibleName( qtr( "Now playing: %1" ).arg( info->title ) );
+    setAccessibleName( qtr( "Now playing: %1" ).arg( name ) );
 }
 
 bool NowPlayingBar::eventFilter( QObject *o, QEvent *e )
