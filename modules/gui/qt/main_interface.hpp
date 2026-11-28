@@ -117,6 +117,9 @@ public:
     bool isInterfaceFullScreen() { return b_interfaceFullScreen; }
     bool isInterfaceAlwaysOnTop() { return b_interfaceOnTop; }
     bool isMiniPlayerVisible() const;
+    /* Triggers the menu action whose shortcut is this key, for a window
+     * whose keys its own shortcuts don't see; false when none has it */
+    bool triggerShortcut( QKeyEvent * );
     /* Shows the Preferences page; false when the window can't show it now */
     bool showPreferences();
     /* the Preferences page is what the window shows */

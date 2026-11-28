@@ -25,6 +25,7 @@
 #include "components/overlay_host.hpp"      /* OverlayWindow::enterCurve */
 #include "dialogs_provider.hpp"
 #include "input_manager.hpp"
+#include "main_interface.hpp"
 #include "menus.hpp"
 #include "util/redesign_icons.hpp"
 #include "util/theme.hpp"
@@ -145,13 +146,14 @@ namespace
     class Popover : public QFrame
     {
     public:
-        explicit Popover( QAbstractButton *_anchor )
-            : QFrame( _anchor->window(), Qt::Popup ), anchor( _anchor )
+        Popover( intf_thread_t *_p_intf, QAbstractButton *_anchor )
+            : QFrame( _anchor->window(), Qt::Popup ), p_intf( _p_intf ), anchor( _anchor )
         {
             setAttribute( Qt::WA_DeleteOnClose );
             setProperty( "role", "popover" );
             setOpen( true );
             parentWidget()->installEventFilter( this );
+            anchor->installEventFilter( this );
             /* a toolbar rebuild deletes the button: forget it, then close */
             connect( anchor, &QObject::destroyed, this, [this]() {
                 anchor = NULL;
@@ -201,20 +203,25 @@ namespace
 
         /* The keys its rows and controls leave (Space, M, F...) are the
          * player's hotkeys, sent to the window it opened from as an
-         * overlay's are; it stays open. Esc and the moves stay here. */
+         * overlay's are; it stays open. Esc and the moves stay here.
+         * Being the active popup, it also keeps the menus' shortcuts from
+         * the main window (Ctrl+L, Ctrl+P...): it matches them itself. */
         void keyPressEvent( QKeyEvent *e ) Q_DECL_OVERRIDE
         {
             if( isListKey( e ) )
                 QFrame::keyPressEvent( e );   /* Esc closes */
-            else
+            else if( !p_intf->p_sys->p_mi || !p_intf->p_sys->p_mi->triggerShortcut( e ) )
                 QApplication::sendEvent( parentWidget(), e );
         }
 
         /* a list keeps its moves and Enter, not its type-ahead or Space;
-         * its window going to or from full screen (F) moves the button */
+         * its window going to or from full screen (F) moves the button, and
+         * the button hiding (the full screen controller leaving, minimal
+         * view) leaves it pointing at nothing */
         bool eventFilter( QObject *o, QEvent *e ) Q_DECL_OVERRIDE
         {
-            if( o == parentWidget() && e->type() == QEvent::WindowStateChange )
+            if( ( o == parentWidget() && e->type() == QEvent::WindowStateChange )
+             || ( o == anchor && e->type() == QEvent::Hide ) )
                 close();
             else if( o != parentWidget() && e->type() == QEvent::KeyPress
                   && !isListKey( static_cast<QKeyEvent *>( e ) ) )
@@ -228,6 +235,9 @@ namespace
     private:
         static bool isListKey( const QKeyEvent *e )
         {
+            /* with Ctrl, Alt or Shift an arrow is the player's (volume, jumps) */
+            if( ( e->modifiers() & ~Qt::KeypadModifier ) && e->key() != Qt::Key_Backtab )
+                return false;
             switch( e->key() )
             {
             case Qt::Key_Up: case Qt::Key_Down: case Qt::Key_Left: case Qt::Key_Right:
@@ -246,6 +256,7 @@ namespace
                 setStyleProperty( anchor, "open", open );
         }
 
+        intf_thread_t *p_intf;
         QPointer<QAbstractButton> anchor;
     };
 
@@ -418,7 +429,7 @@ QWidget *showTracksPopover( intf_thread_t *p_intf, QAbstractButton *anchor )
     if( !p_input )
         return NULL;
     const Theme *t = Theme::instance();
-    Popover *pop = new Popover( anchor );
+    Popover *pop = new Popover( p_intf, anchor );
     pop->setAccessibleName( qtr( "Audio and subtitle tracks" ) );
     pop->setFixedWidth( t->px( Deck::TracksPopoverW ) );
     /* its rows act on the input they were built from: a new item closes it */
@@ -470,7 +481,7 @@ QWidget *showSpeedPopover( intf_thread_t *p_intf, QAbstractButton *anchor )
     /* SCREEN_INVENTORY 1.4.1 */
     static const float rates[] = { .25f, .5f, .75f, 1.f, 1.25f, 1.5f, 1.75f, 2.f };
     const Theme *t = Theme::instance();
-    Popover *pop = new Popover( anchor );
+    Popover *pop = new Popover( p_intf, anchor );
     pop->setAccessibleName( qtr( "Playback speed" ) );
     pop->setFixedWidth( t->px( Deck::SpeedPopoverW ) );
 

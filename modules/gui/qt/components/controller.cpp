@@ -1303,7 +1303,14 @@ FullscreenControllerWidget::FullscreenControllerWidget( intf_thread_t *_p_i, QWi
     /* hiding timer */
     p_hideTimer = new QTimer( this );
     p_hideTimer->setSingleShot( true );
-    connect( p_hideTimer, &QTimer::timeout, this, &FullscreenControllerWidget::hideFSC );
+    /* not with one of its popovers or menus open, as the immersive bar:
+     * they point at its buttons; it looks again after another idle time */
+    connect( p_hideTimer, &QTimer::timeout, this, [this]() {
+        if( QApplication::activePopupWidget() )
+            planHideFSC();
+        else
+            hideFSC();
+    } );
 
     /* slow hiding timer */
 #if HAVE_TRANSPARENCY
@@ -1451,7 +1458,9 @@ void FullscreenControllerWidget::planHideFSC()
 void FullscreenControllerWidget::slowHideFSC()
 {
 #if HAVE_TRANSPARENCY
-    if( b_slow_hide_begin )
+    if( b_slow_hide_begin && QApplication::activePopupWidget() )
+        planHideFSC();   /* no fade either: see p_hideTimer */
+    else if( b_slow_hide_begin )
     {
         b_slow_hide_begin = false;
 

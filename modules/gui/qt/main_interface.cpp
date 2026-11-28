@@ -1948,6 +1948,19 @@ bool MainInterface::preferencesShown() const
         && stackCentralW->currentWidget() == sidebar->page( Sidebar::Preferences );
 }
 
+bool MainInterface::triggerShortcut( QKeyEvent *e )
+{
+    const QKeySequence key( int( e->modifiers() & ~Qt::KeypadModifier ) + e->key() );
+    foreach( QAction *action, findChildren<QAction *>() )
+        if( action->isEnabled() && action->shortcuts().contains( key ) )
+        {
+            action->trigger();
+            e->accept();
+            return true;
+        }
+    return false;
+}
+
 /* DESIGN_SPEC 9 / D3: the mini player stands in for the main window, which
  * hides (the video plays in the mini player, placeVideo()); restore brings
  * it back. */
@@ -1960,15 +1973,8 @@ void MainInterface::toggleMiniPlayer()
         /* the menus' shortcuts too (Ctrl+P, Ctrl+E...): this window is
          * hidden, so its own don't fire */
         connect( miniPlayer, &MiniPlayer::keyPressed, this, [this]( QKeyEvent *e ) {
-            const QKeySequence key( int( e->modifiers() & ~Qt::KeypadModifier ) + e->key() );
-            foreach( QAction *action, findChildren<QAction *>() )
-                if( action->isEnabled() && action->shortcuts().contains( key ) )
-                {
-                    action->trigger();
-                    e->accept();
-                    return;
-                }
-            handleKeyPress( e );
+            if( !triggerShortcut( e ) )
+                handleKeyPress( e );
         } );
     }
     const bool b_mini = !miniPlayer->isVisible();
