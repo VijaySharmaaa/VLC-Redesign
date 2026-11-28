@@ -1849,6 +1849,12 @@ bool MainInterface::isLibraryPage( QWidget *w ) const
 QWidget *MainInterface::backTarget( QWidget *page ) const
 {
     InputManager *im = THEMIM->getIM();
+    /* the video moved on to an audio-only item meanwhile: its audio mode,
+     * as without the detour (closeVideo) */
+    input_thread_t *input = THEMIM->getInput();
+    if( page == videoWidget && !im->hasVideo() && audioPage && input
+     && var_CountChoices( input, "video-es" ) <= 0 )
+        return audioPage;
     if( !page || ( page == videoWidget && !im->hasVideo() )
      || ( ( page == audioPage || page == bgWidget ) && !im->hasInput() ) )
         return sidebar->page( Sidebar::Home );
