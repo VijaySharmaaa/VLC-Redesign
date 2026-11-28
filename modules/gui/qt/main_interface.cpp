@@ -1682,17 +1682,17 @@ void MainInterface::showPlaylistPanel( bool b_show )
  */
 void MainInterface::displayNormalView()
 {
-    sidebar->setVisible( false );
+    setPartVisible( sidebar, false );
     showPlaylistPanel( false );   /* setMinimalView() brings it back */
-    controls->setVisible( false );
+    setPartVisible( controls, false );
     /* full screen from a library page: the bar shown there would stay
      * under the video, its controls Tab stops (setMinimalView() brings
      * it back) */
-    nowPlayingBar->setVisible( false );
+    setPartVisible( nowPlayingBar, false );
 #ifndef QT_NO_STATUSBAR
     statusBar()->setVisible( false );
 #endif
-    inputC->setVisible( false );
+    setPartVisible( inputC, false );
     placeVideo();
 }
 
@@ -1797,11 +1797,11 @@ void MainInterface::setDeckVisible( bool visible )
     /* the player pages take the sidebar's width (renders 1.2.x): hidden
      * before the stack resizes (showTab runs this from currentChanged),
      * so the window keeps its width */
-    sidebar->setVisible( visible && !onPlayerPage() );
-    nowPlayingBar->setVisible( visible && library && b_nowPlayingSeen );
+    setPartVisible( sidebar, visible && !onPlayerPage() );
+    setPartVisible( nowPlayingBar, visible && library && b_nowPlayingSeen );
     /* in the immersive layout the deck floats over the video instead */
-    controls->setVisible( visible && !library && !deckFloats() );
-    inputC->setVisible( visible && !library && !deckFloats() );
+    setPartVisible( controls, visible && !library && !deckFloats() );
+    setPartVisible( inputC, visible && !library && !deckFloats() );
     /* a button that hid itself by Enter ("Open player") keeps the focus
      * when Qt finds no other Tab stop: the window takes the keys back, as
      * after a click, or the arrows walk the deck instead of the player */
@@ -1809,6 +1809,18 @@ void MainInterface::setDeckVisible( bool visible )
     if( fw && fw != this && !fw->isVisibleTo( this ) )
         setFocus();
     placeVideo();
+}
+
+/* A part that hides with the focus in it gives the keys to the window first,
+ * as after a click: Qt would hand them to the next Tab stop (one shown just
+ * before, the rail's Open media) or, with none left (full screen), leave
+ * them on the hidden control, and the arrows would not reach the player */
+void MainInterface::setPartVisible( QWidget *part, bool visible )
+{
+    QWidget *fw = focusWidget();
+    if( !visible && fw && part->isAncestorOf( fw ) )
+        setFocus();
+    part->setVisible( visible );
 }
 
 /* I1-2: the one video window plays where it is seen: in the mini player,

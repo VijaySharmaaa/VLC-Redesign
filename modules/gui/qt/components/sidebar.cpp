@@ -413,11 +413,13 @@ void Sidebar::setCurrentWidget( QWidget *w )
 
 void Sidebar::goBack()
 {
+    /* as at startup: Space is play/pause again, not a stray button's. Before
+     * the page hides, or Qt walks the focus through the bar and the rail
+     * (hidden on a player page), each a focus event for a screen reader */
+    window()->setFocus( Qt::OtherFocusReason );
     /* first away, so the page drops its panels without building them again */
     emit pageRequested( returnPage ? returnPage : pages[Home] );
     prefsPage->cancel();
-    /* as at startup: Space is play/pause again, not a stray button's */
-    window()->setFocus( Qt::OtherFocusReason );
 }
 
 void Sidebar::setBackLabel( bool library )
