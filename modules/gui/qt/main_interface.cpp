@@ -113,13 +113,15 @@ const QEvent::Type MainInterface::ToolbarsNeedRebuild =
 namespace
 {
     /* A button of the player controls: the deck and its immersive and FSC
-     * copies, the now-playing bar, the mini player, the player header */
+     * copies, the now-playing bar, the mini player, the player header,
+     * audio mode (its Library pill) */
     bool inPlayerControls( const QWidget *w )
     {
         for( ; w; w = w->parentWidget() )
             if( qobject_cast<const AbstractController *>( w )
              || qobject_cast<const NowPlayingBar *>( w )
              || qobject_cast<const MiniPlayer *>( w )
+             || qobject_cast<const AudioModePage *>( w )
              || w->objectName() == QLatin1String( "playerHeader" ) )
                 return true;
         return false;
@@ -1798,6 +1800,12 @@ void MainInterface::setDeckVisible( bool visible )
     /* in the immersive layout the deck floats over the video instead */
     controls->setVisible( visible && !library && !deckFloats() );
     inputC->setVisible( visible && !library && !deckFloats() );
+    /* a button that hid itself by Enter ("Open player") keeps the focus
+     * when Qt finds no other Tab stop: the window takes the keys back, as
+     * after a click, or the arrows walk the deck instead of the player */
+    QWidget *fw = focusWidget();
+    if( fw && fw != this && !fw->isVisibleTo( this ) )
+        setFocus();
     placeVideo();
 }
 
