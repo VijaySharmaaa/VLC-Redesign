@@ -102,6 +102,10 @@ bool SidePanel::nativeEvent( const QByteArray &type, void *message, long *result
         const WINDOWPOS *pos = reinterpret_cast<const WINDOWPOS *>( msg->lParam );
         if( !( pos->flags & SWP_NOZORDER ) || ( pos->flags & SWP_SHOWWINDOW ) )
             keepDialogsAbove();
+        /* the overlays centre on what the drawer leaves of the video */
+        if( pos->flags & ( SWP_SHOWWINDOW | SWP_HIDEWINDOW ) )
+            foreach( OverlayHost *h, parentWidget()->findChildren<OverlayHost *>() )
+                h->refresh();
     }
 #endif
     return QWidget::nativeEvent( type, message, result );

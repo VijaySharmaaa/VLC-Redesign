@@ -245,7 +245,9 @@ void PausedBadge::place()
         static_cast<BadgeButton *>( button )->scale = 1.;
     }
     const int d = Theme::instance()->metric( Theme::PausedBadge );
-    setGeometry( QRect( host->targetRect().center() - QPoint( d / 2, d / 2 ), QSize( d, d ) ) );
+    /* centred on what an XS drawer leaves of the video */
+    setGeometry( QRect( uncovered( host->targetRect() ).center() - QPoint( d / 2, d / 2 ),
+                        QSize( d, d ) ) );
     button->setGeometry( rect() );
     show();
 }

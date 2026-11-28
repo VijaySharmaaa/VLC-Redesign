@@ -72,6 +72,7 @@ public:
     OverlayHost( QWidget *target, QObject *parent );
     QRect targetRect() const;   /* global coordinates */
     bool targetShown() const;   /* visible and its window not minimised */
+    void refresh() { pending.start(); }   /* changed() for what it does not watch */
 
 signals:
     void changed();
