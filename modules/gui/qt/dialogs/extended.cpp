@@ -461,7 +461,7 @@ ExtendedDialog::ExtendedDialog( intf_thread_t *_p_intf )
      * window (PlaylistDialog) says PLAYLIST_ACTION too, and leaves it */
     connect( THEDP, &DialogsProvider::panelShown, this, [this, p_mi]( int action, bool shown ) {
         PlaylistPanel *docked = p_mi->findChild<PlaylistPanel *>();
-        if( action == PLAYLIST_ACTION && shown && docked && docked->isVisible() )
+        if( action == PLAYLIST_ACTION && shown && docked && docked->isOpen() )
             hide();
     } );
 }

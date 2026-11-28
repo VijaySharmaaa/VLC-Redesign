@@ -369,7 +369,7 @@ MainInterface::MainInterface( intf_thread_t *_p_intf, bool customFrame ) : QVLCM
     connect( THEDP, &DialogsProvider::panelShown, this, [this]( int action, bool shown ) {
         if( action == EXTENDED_ACTION )
             b_effectsAside = false;   /* the user opened or closed it since */
-        if( action == EXTENDED_ACTION && shown && playlistPanel && playlistPanel->isVisible() )
+        if( action == EXTENDED_ACTION && shown && playlistPanel && playlistPanel->isOpen() )
         {
             /* a close, as togglePlaylist()'s: the panel does not come
              * back with the sheet, so no filter is left hiding items */
@@ -2572,7 +2572,7 @@ void MainInterface::handleKeyPress( QKeyEvent *e )
         /* the docked panel's filter: the playlistWidget page is not shown;
          * not opened where the panel steps aside (full screen, minimal
          * view, the Effects sheet, Preferences) */
-        if( !( playlistPanel && playlistPanel->isVisible() )
+        if( !( playlistPanel && playlistPanel->isOpen() )
          && !b_videoFullScreen && !b_minimalView
          && !THEDP->isPanelShown( EXTENDED_ACTION )
          && stackCentralW->currentWidget() != sidebar->page( Sidebar::Preferences ) )

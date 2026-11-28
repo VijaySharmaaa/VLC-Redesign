@@ -291,7 +291,7 @@ void DialogsProvider::extendedDialog()
         return;
     ExtendedDialog *extDialog = ExtendedDialog::getInstance(p_intf );
 
-    if( !extDialog->isVisible() || /* Hidden */
+    if( !extDialog->isOpen() || /* Hidden */
         extDialog->currentTab() != 0 )  /* wrong tab */
         extDialog->showTab( 0 );
     else
@@ -304,7 +304,7 @@ void DialogsProvider::synchroDialog()
         return;
     ExtendedDialog *extDialog = ExtendedDialog::getInstance(p_intf );
 
-    if( !extDialog->isVisible() || /* Hidden */
+    if( !extDialog->isOpen() || /* Hidden */
         extDialog->currentTab() != 2 )  /* wrong tab */
         extDialog->showTab( 2 );
     else
