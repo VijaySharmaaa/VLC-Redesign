@@ -1912,6 +1912,12 @@ bool MainInterface::showPreferences()
     return true;
 }
 
+bool MainInterface::preferencesShown() const
+{
+    return isVisible() && !isMiniPlayerVisible()
+        && stackCentralW->currentWidget() == sidebar->page( Sidebar::Preferences );
+}
+
 /* DESIGN_SPEC 9 / D3: the mini player stands in for the main window, which
  * hides (the video plays in the mini player, placeVideo()); restore brings
  * it back. */

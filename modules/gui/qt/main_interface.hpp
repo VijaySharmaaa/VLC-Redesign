@@ -117,6 +117,8 @@ public:
     bool isMiniPlayerVisible() const;
     /* Shows the Preferences page; false when the window can't show it now */
     bool showPreferences();
+    /* the Preferences page is what the window shows */
+    bool preferencesShown() const;
     StandardPLPanel* getPlaylistView();
     void showToast( const QString & );
     BreakpointWatcher *getBreakpoints() { return breakpoints; }

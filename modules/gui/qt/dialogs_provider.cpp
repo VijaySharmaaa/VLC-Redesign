@@ -276,8 +276,19 @@ void DialogsProvider::setPanelShown( int action, bool shown )
     emit panelShown( action, shown );
 }
 
+/* The Effects sheet docks beside the content, and Preferences keep the
+ * area (the sheet steps aside there): Ctrl+E, the menus and the deck button
+ * do nothing until the user leaves the page */
+static bool sheetBlocked( intf_thread_t *p_intf )
+{
+    MainInterface *mi = p_intf->p_sys->p_mi;
+    return mi && mi->preferencesShown();
+}
+
 void DialogsProvider::extendedDialog()
 {
+    if( sheetBlocked( p_intf ) )
+        return;
     ExtendedDialog *extDialog = ExtendedDialog::getInstance(p_intf );
 
     if( !extDialog->isVisible() || /* Hidden */
@@ -289,6 +300,8 @@ void DialogsProvider::extendedDialog()
 
 void DialogsProvider::synchroDialog()
 {
+    if( sheetBlocked( p_intf ) )
+        return;
     ExtendedDialog *extDialog = ExtendedDialog::getInstance(p_intf );
 
     if( !extDialog->isVisible() || /* Hidden */
