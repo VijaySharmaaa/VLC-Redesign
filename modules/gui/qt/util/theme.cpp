@@ -1304,7 +1304,7 @@ QLabel[np="chip"] { background: @accentTint@; color: @accTx@; border-radius: @ra
 QLabel[np="chip2"] { background: @divider@; color: @tx2@; border-radius: @radiusXs@px; padding: @chipPadY@px @chipPadX@px; }
 QToolButton[np="play"] { background: @accent@; border-radius: @playNowR@px; }
 QToolButton[np="play"]:hover { background: @accentHover@; }
-QToolButton[np="play"][keyFocus="true"]:focus { border-color: @onAccent@; }
+QToolButton[np="play"][keyFocus="true"]:focus { border-color: @tx@; }  /* as role="play": @onAccent@ is lost on the dark bar */
 QToolButton[np="pill"] { color: @tx2@; padding: 0 @pillPadR@px 0 @pillPadL@px; }
 QToolButton[np="overlay"] { background: @scrim@; border-radius: @miniRestoreR@px; }
 QToolButton[np="overlay"]:hover, QToolButton[np="overlay"]:pressed { background: @onVideoHover@; }
@@ -1650,7 +1650,20 @@ bool Theme::eventFilter(QObject *o, QEvent *e)
         }
     }
     else if (e->type() == QEvent::MouseButtonPress || e->type() == QEvent::MouseButtonDblClick)
+    {
         keyboardInput = false;
+        /* a click that leaves the focus where it is (another tab of the
+         * focused bar, a row of the focused list) brings no FocusIn: it
+         * hides the ring here, as a click that moves the focus does */
+        QWidget *focus = QApplication::focusWidget();
+        if (focus && o->isWidgetType() && focus->property(keyFocusProperty).toBool()
+         && !isTextEntry(focus)
+         && (focus == o || focus->isAncestorOf(static_cast<QWidget *>(o))))
+        {
+            setStyleProperty(focus, keyFocusProperty, false);
+            focus->update();
+        }
+    }
     else if (e->type() == QEvent::FocusIn && o->isWidgetType())
     {
         QWidget *w = static_cast<QWidget *>(o);
