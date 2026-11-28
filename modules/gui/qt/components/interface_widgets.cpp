@@ -441,6 +441,12 @@ void VideoWidget::place()
         }
         if( to != this )
             fitHost();
+#ifdef _WIN32
+        /* in the mini player the picture is a stand-in: a disabled window
+         * passes its presses (and its vout's) to the window, to drag it */
+        EnableWindow( reinterpret_cast<HWND>( stable->winId() ),
+                      to->window()->objectName() != "miniPlayer" );
+#endif
         reportSize();
     }
     follow();
