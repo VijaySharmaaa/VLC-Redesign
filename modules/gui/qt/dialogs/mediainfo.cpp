@@ -59,6 +59,9 @@ MediaInfoDialog::MediaInfoDialog( intf_thread_t *_p_intf,
 
     /* TabWidgets and Tabs creation */
     infoTabW = new QTabWidget;
+    /* the dialog's minimum width keeps the four restyled tabs whole, as in
+     * stock: no scroll buttons drawn over the last one */
+    infoTabW->setUsesScrollButtons( false );
 
     MP = new MetaPanel( infoTabW, p_intf );
     infoTabW->insertTab( META_PANEL, MP, qtr( "&General" ) );
