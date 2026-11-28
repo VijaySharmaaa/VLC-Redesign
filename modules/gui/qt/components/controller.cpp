@@ -158,17 +158,23 @@ static void tabInLayoutOrder( QLayout *layout, QWidget *&previous )
 /* DESIGN_SPEC 3: open (accent glyph, ink 0.09 fill) while the panel or
  * dialog the button toggles is shown. The click toggles that, so the
  * button only mirrors it: connected after the action, sync undoes the
- * click's own check. */
-static void followPanel( QAbstractButton *button, int action )
+ * toggle's own check. */
+static void followPanel( QAbstractButton *button, int action, QSignalMapper *mapper )
 {
     button->setCheckable( true );
     auto sync = [button, action]() {
         const bool shown = THEDP->isPanelShown( action );
-        button->setChecked( shown );
+        {
+            const QSignalBlocker silent( button );
+            button->setChecked( shown );
+        }
         setStyleProperty( button, "open", shown );
     };
+    /* toggled(), not clicked(): a screen reader's toggle emits no clicked() */
+    QObject::disconnect( button, &QAbstractButton::clicked, mapper, nullptr );
+    QObject::connect( button, &QAbstractButton::toggled, mapper, QOverload<>::of(&QSignalMapper::map) );
     QObject::connect( THEDP, &DialogsProvider::panelShown, button, sync );
-    QObject::connect( button, &QAbstractButton::clicked, button, sync );
+    QObject::connect( button, &QAbstractButton::toggled, button, sync );
     sync();
 }
 
@@ -453,12 +459,12 @@ QWidget *AbstractController::createWidget( buttonType_e button, int options )
         break;
     case EXTENDED_BUTTON:{
         NORMAL_BUTTON( EXTENDED );
-        followPanel( EXTENDEDButton, EXTENDED_ACTION );
+        followPanel( EXTENDEDButton, EXTENDED_ACTION, toolbarActionsMapper );
         }
         break;
     case PLAYLIST_BUTTON:{
         NORMAL_BUTTON( PLAYLIST );
-        followPanel( PLAYLISTButton, PLAYLIST_ACTION );
+        followPanel( PLAYLISTButton, PLAYLIST_ACTION, toolbarActionsMapper );
         }
         break;
     case SNAPSHOT_BUTTON:{
