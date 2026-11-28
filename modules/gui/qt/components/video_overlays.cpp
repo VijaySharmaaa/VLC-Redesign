@@ -958,8 +958,8 @@ void PlayerHeader::place()
 
 /* The deck in use is the immersive bar while it shows (a window of its own),
  * else the main window's. first: where Tab from the window goes, when it is
- * a deck control (the back button comes before it); last: where Shift+Tab
- * wraps to from the back button */
+ * a deck control (the back button comes before it); last: whose Tab goes
+ * to the back button, and where Shift+Tab wraps to from it */
 QWidget *PlayerHeader::deckStop( bool first ) const
 {
     QWidget *root = parentWidget();
@@ -1017,20 +1017,23 @@ bool PlayerHeader::eventFilter( QObject *o, QEvent *e )
     if( e->type() != QEvent::KeyPress )
         return false;
     const QKeyEvent *ke = static_cast<QKeyEvent *>( e );
-    if( o == parentWidget() || ( ke->key() == Qt::Key_Backtab && o == deckStop( true ) ) )
+    const bool tab = ke->key() == Qt::Key_Tab && ke->modifiers() == Qt::NoModifier;
+    const bool wrapIn = tab && o == deckStop( false );
+    if( o == parentWidget() || wrapIn
+     || ( ke->key() == Qt::Key_Backtab && o == deckStop( true ) ) )
     {
         /* Shift+Tab while the window itself, the video or the deck's first
-         * control has the keys: to the back button, before the deck in the
-         * tab order */
+         * control has the keys, or Tab on the deck's last control: to the
+         * back button, before the deck in the tab order */
         const QWidget *fw = QApplication::focusWidget();
-        if( ke->key() != Qt::Key_Backtab
+        if( ( ke->key() != Qt::Key_Backtab && !wrapIn )
          || ( fw && fw != o && fw != video && !video->isAncestorOf( fw ) ) )
             return false;
         if( cursorHidden )
             setAsleep( false );   /* shows the button: it keeps it up while focused */
         if( !backWindow->isVisible() || asleep )
             return false;
-        back->setFocus( Qt::BacktabFocusReason );
+        back->setFocus( wrapIn ? Qt::TabFocusReason : Qt::BacktabFocusReason );
         backWindow->activateWindow();
         return true;
     }
@@ -1038,11 +1041,11 @@ bool PlayerHeader::eventFilter( QObject *o, QEvent *e )
         return false;
     /* in the back button's window: Tab goes on to the deck, Shift+Tab wraps
      * to the deck's last control, Esc gives the keys back */
-    if( ke->key() == Qt::Key_Tab && ke->modifiers() == Qt::NoModifier )
+    if( tab )
     {
         backWindow->giveFocusBack();
-        QKeyEvent tab( QEvent::KeyPress, Qt::Key_Tab, Qt::NoModifier );
-        QApplication::sendEvent( parentWidget(), &tab );
+        QKeyEvent next( QEvent::KeyPress, Qt::Key_Tab, Qt::NoModifier );
+        QApplication::sendEvent( parentWidget(), &next );
         return true;
     }
     if( ke->key() == Qt::Key_Backtab || ke->key() == Qt::Key_Escape )
