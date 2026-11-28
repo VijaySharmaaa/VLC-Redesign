@@ -371,6 +371,16 @@ OpenDialog::OpenDialog( QWidget *parent,
 
     setMinimumSize( sizeHint() );
     setMaximumWidth( 900 );
+    /* from here the layout's minimum follows the page shown: a hidden page
+     * (Capture, once filled) held it above the dialog, and Qt raised the
+     * dialog to it when "Show more options" was unticked */
+    const auto fit = [this]( int current ) {
+        for( int i = 0; i < ui.Tab->count(); i++ )
+            ui.Tab->widget( i )->setSizePolicy( QSizePolicy::Preferred,
+                i == current ? QSizePolicy::Preferred : QSizePolicy::Ignored );
+    };
+    connect( ui.Tab, &QTabWidget::currentChanged, this, fit );
+    fit( ui.Tab->currentIndex() );
     /* at another screen's scale that hint is stale (the hidden pages too):
      * from then on the layout's minimum, which follows the page shown */
     connect( Theme::instance(), &Theme::changed, this, [this]() { setMinimumSize( 0, 0 ); } );
@@ -501,6 +511,7 @@ void OpenDialog::toggleAdvancedPanel()
     if( ui.advancedCheckBox->isChecked() == !ui.advancedFrame->isHidden() )
         return;
     const bool show = ui.advancedCheckBox->isChecked();
+    const int needBefore = layout()->totalMinimumSize().height();
     ui.advancedFrame->setVisible( show );
     ui.advancedFrame->setEnabled( show );
     if( !show )
@@ -510,10 +521,12 @@ void OpenDialog::toggleAdvancedPanel()
         return;
     }
     const int before = height();
-    /* at least what the layout needs with the frame: a page taller than the
-     * hint (Network) would grow the dialog later, past what the untick takes back */
-    int grow = qMax( ui.advancedFrame->sizeHint().height(),
-                     layout()->totalMinimumSize().height() - before );
+    /* the frame with its spacing (the page keeps its height), and at least
+     * what the layout needs with it: a tighter page would grow the dialog
+     * later, past what the untick takes back */
+    const int need = layout()->totalMinimumSize().height();
+    int grow = qMax( qMax( ui.advancedFrame->sizeHint().height(), need - needBefore ),
+                     need - before );
     if( isVisible() )
     {
         /* within the work area: moves up first, then grows only by the room
