@@ -50,6 +50,7 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QStyleOptionTab>
 #include <QStylePainter>
 #include <QTabBar>
@@ -416,6 +417,18 @@ ExtendedDialog::ExtendedDialog( intf_thread_t *_p_intf )
     foot->addWidget( m_applyButton );
     layout->addLayout( foot );
     connect( m_applyButton, &QPushButton::clicked, this, &ExtendedDialog::saveConfig );
+    /* the row is outside the pages' scroll areas: while the page shown
+     * scrolls, its bar takes the column's right edge in from Save's */
+    const auto alignSave = [this, foot, pad, t]() {
+        const QScrollArea *page = qobject_cast<QScrollArea *>( mainTabW->currentWidget() );
+        const QScrollBar *bar = page ? page->verticalScrollBar() : NULL;
+        const bool scrolls = bar && bar->maximum() > bar->minimum();
+        foot->setContentsMargins( pad, 0, pad + ( scrolls ? t->px( Size::ScrollBarW ) : 0 ), pad );
+    };
+    for( int i = 0; i < mainTabW->count(); i++ )
+        if( QScrollArea *page = qobject_cast<QScrollArea *>( mainTabW->widget( i ) ) )
+            connect( page->verticalScrollBar(), &QScrollBar::rangeChanged, this, alignSave );
+    connect( mainTabW, &QTabWidget::currentChanged, this, alignSave );
 
     /* every slider and box of the panels is named after its label */
     nameFromLabels( content );
