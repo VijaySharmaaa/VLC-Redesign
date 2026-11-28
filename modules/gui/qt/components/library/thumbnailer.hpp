@@ -97,6 +97,8 @@ private:
         QProcess *process;
         QElapsedTimer clock;
         unsigned sarNum, sarDen;             /* den 0 until its log tells */
+        bool reading;                        /* its log, on workerPool */
+        bool exited;                         /* the process ended by itself */
     };
     Thumbnailer( intf_thread_t *, QObject *parent );
     /* asked: the epoch of the frame() that started the probe */
@@ -105,8 +107,10 @@ private:
     void start( const Request & );
     void check();
     void finish( QProcess *, bool ok );
+    /* last: the process ended, its log is whole */
+    void readLog( Job &, bool last );
+    void logRead( const QString &tmpFile, unsigned num, unsigned den, bool last );
     static void stopProcess( QProcess *, const QString &tmpFile );
-    void readLog( Job & );
     static bool saveUpright( const QString &from, const QString &to, unsigned num, unsigned den,
                              int turn );
 
@@ -125,6 +129,7 @@ private:
     QList<Job> jobs;                         /* running */
     int maxJobs;
     QTimer *poll;                            /* while jobs run */
+    QTimer *starter;                         /* startNext, in a later turn */
 };
 
 /* The probe (size and date, the cached frame) of a file, or the listing of
@@ -145,6 +150,24 @@ signals:
 private:
     QString path, cacheDir;
     bool listing;
+};
+
+/* The pixel aspect ratio a grab logs (num and den 0 until then), read off
+ * the GUI thread: opening a log another process writes can block (an
+ * antivirus scans it) */
+class LogJob : public QObject, public QRunnable
+{
+    Q_OBJECT
+public:
+    LogJob( const QString &_tmpFile, bool _last ) : tmpFile( _tmpFile ), last( _last ) {}
+    void run() Q_DECL_OVERRIDE;
+
+signals:
+    void read( const QString &tmpFile, unsigned num, unsigned den, bool last );
+
+private:
+    QString tmpFile;
+    bool last;
 };
 
 #endif

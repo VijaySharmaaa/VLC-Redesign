@@ -24,7 +24,7 @@
 #include <QThreadPool>
 
 #include "components/library/thumbnailer.hpp"
-#include "components/library/library_widgets.hpp"   /* LibraryData::filePool */
+#include "components/library/library_widgets.hpp"   /* LibraryData pools */
 #include "input_manager.hpp"                        /* THEMIM */
 #include "recents.hpp"
 #include "util/theme.hpp"
@@ -347,6 +347,13 @@ Thumbnailer::Thumbnailer( intf_thread_t *_p_intf, QObject *parent )
     poll = new QTimer( this );
     poll->setInterval( Library::ThumbPollMs );
     connect( poll, &QTimer::timeout, this, &Thumbnailer::check );
+    /* one process started per event loop turn: each CreateProcess holds
+     * the GUI thread for some ms (more under an antivirus), and probes that
+     * end or are asked together would start theirs in one turn */
+    starter = new QTimer( this );
+    starter->setSingleShot( true );
+    starter->setInterval( 0 );
+    connect( starter, &QTimer::timeout, this, &Thumbnailer::startNext );
 
     connect( RecentsMRL::getInstance( p_intf ), &RecentsMRL::changed,
              this, &Thumbnailer::loadRecents );
@@ -536,7 +543,7 @@ void Thumbnailer::probed( const QString &path, const QString &file, bool cached,
     /* scrolled past: dropped, asked again when painted again */
     while( queue.count() > Library::ThumbQueueMax )
         pendingFrames.remove( queue.takeLast().key );
-    startNext();
+    starter->start();
 }
 
 void Thumbnailer::listed( const QString &dir, const QStringList &videos, const QString &cover )
@@ -587,8 +594,10 @@ void Thumbnailer::startNext()
         queue.clear();
         return;
     }
-    while( jobs.count() < maxJobs && !queue.isEmpty() )
+    if( jobs.count() < maxJobs )
         start( queue.takeFirst() );
+    if( jobs.count() < maxJobs && !queue.isEmpty() )
+        starter->start();
 }
 
 void Thumbnailer::start( const Request &r )
@@ -596,6 +605,7 @@ void Thumbnailer::start( const Request &r )
     Job j;
     j.r = r;
     j.sarNum = j.sarDen = 0;
+    j.reading = j.exited = false;
     /* one name per grab: a killed one's file goes only once it is let go */
     const QString prefix = QFileInfo( r.file ).completeBaseName()
                          + QString( ".%1.%2.part" ).arg( QCoreApplication::applicationPid() )
@@ -643,7 +653,21 @@ void Thumbnailer::start( const Request &r )
     process->setStandardOutputFile( QProcess::nullDevice() );
     connect( process, static_cast<void (QProcess::*)( int, QProcess::ExitStatus )>( &QProcess::finished ),
              this, [this, process]( int, QProcess::ExitStatus status ) {
-        finish( process, status == QProcess::NormalExit );
+        int i = 0;
+        while( i < jobs.count() && jobs.at( i ).process != process )
+            i++;
+        if( i == jobs.count() )
+            return;
+        Job &j = jobs[i];
+        if( status != QProcess::NormalExit || j.sarDen )
+            finish( process, status == QProcess::NormalExit );
+        else
+        {
+            /* the lines written since the last read, then finish() */
+            j.exited = true;
+            if( !j.reading )
+                readLog( j, true );
+        }
     } );
     connect( process, &QProcess::errorOccurred, this, [this, process]( QProcess::ProcessError e ) {
         if( e == QProcess::FailedToStart )
@@ -660,8 +684,8 @@ void Thumbnailer::start( const Request &r )
 /* The scene filter writes a .swp file and renames it: once the picture is
  * there it is whole, and the rest of the playback is not waited for. The
  * pixel aspect line is logged before, but it can still be in the log's
- * buffer: the picture is taken once that line is read (or the process
- * ended, finish() then reads the rest), so the aspect never depends on
+ * buffer: the picture is taken once that line is read (logRead), or once
+ * the rest is read after the process ended, so the aspect never depends on
  * which came first; at the timeout a written picture is kept as it is */
 void Thumbnailer::check()
 {
@@ -670,8 +694,8 @@ void Thumbnailer::check()
     {
         Job &j = jobs[i];
         const bool written = QFileInfo( j.tmpFile ).size() > 0;
-        if( written )
-            readLog( j );
+        if( written && !j.sarDen && !j.reading && !j.exited )
+            readLog( j, false );
         const bool timedOut = j.clock.elapsed() > Library::ThumbTimeoutMs;
         if( written && ( j.sarDen || timedOut ) )
             done << j.process;
@@ -691,8 +715,6 @@ void Thumbnailer::finish( QProcess *process, bool ok )
         i++;
     if( i == jobs.count() )
         return;   /* already finished */
-    if( ok )
-        readLog( jobs[i] );   /* the lines written since */
     Job j = jobs.takeAt( i );
     if( jobs.isEmpty() )
         poll->stop();
@@ -719,7 +741,7 @@ void Thumbnailer::finish( QProcess *process, bool ok )
         failedFrames.insert( j.r.key );
     }
     stopProcess( j.process, j.tmpFile );   /* also after a timeout */
-    startNext();
+    starter->start();
 }
 
 /* The vout's debug line "original format sz 720x576, ..., sar 64:45, ..."
@@ -727,26 +749,53 @@ void Thumbnailer::finish( QProcess *process, bool ok )
  * anamorphic video's frame is squeezed until saveUpright corrects it.
  * The orientation is not in the line (nor anywhere in a release build's
  * log): mp4Turn() reads it from the file */
-void Thumbnailer::readLog( Job &j )
+void LogJob::run()
 {
-    QFile log( logOf( j.tmpFile ) );
-    if( j.sarDen || !log.open( QIODevice::ReadOnly ) )
-        return;
-    while( !log.atEnd() )
-    {
-        const QByteArray line = log.readLine();
-        if( !line.endsWith( '\n' ) )
-            return;   /* still being written */
-        const int at = line.indexOf( "original format sz " );
-        const int sar = at < 0 ? -1 : line.indexOf( " sar ", at );
-        unsigned num, den;
-        if( sar >= 0 && sscanf( line.constData() + sar, " sar %u:%u", &num, &den ) == 2 )
+    unsigned num = 0, den = 0;
+    QFile log( logOf( tmpFile ) );
+    if( log.open( QIODevice::ReadOnly ) )
+        while( !log.atEnd() )
         {
-            j.sarNum = num;
-            j.sarDen = den;
-            return;
+            const QByteArray line = log.readLine();
+            if( !line.endsWith( '\n' ) )
+                break;   /* still being written */
+            const int at = line.indexOf( "original format sz " );
+            const int sar = at < 0 ? -1 : line.indexOf( " sar ", at );
+            if( sar >= 0 && sscanf( line.constData() + sar, " sar %u:%u", &num, &den ) == 2 )
+                break;
+            num = den = 0;
         }
+    emit read( tmpFile, num, den, last );
+}
+
+void Thumbnailer::readLog( Job &j, bool last )
+{
+    j.reading = true;
+    LogJob *job = new LogJob( j.tmpFile, last );
+    /* queued: a result for a grab finished or let go meanwhile is dropped */
+    connect( job, &LogJob::read, this, &Thumbnailer::logRead, Qt::QueuedConnection );
+    LibraryData::workerPool()->start( job );
+}
+
+void Thumbnailer::logRead( const QString &tmpFile, unsigned num, unsigned den, bool last )
+{
+    int i = 0;
+    while( i < jobs.count() && jobs.at( i ).tmpFile != tmpFile )
+        i++;
+    if( i == jobs.count() )
+        return;
+    Job &j = jobs[i];
+    j.reading = false;
+    if( den )
+    {
+        j.sarNum = num;
+        j.sarDen = den;
     }
+    /* read once the picture was written */
+    if( last || j.sarDen )
+        finish( j.process, true );
+    else if( j.exited )
+        readLog( j, true );   /* it ended during this read */
 }
 
 /* The frame scaled to square pixels, then turned upright, into the cache;
