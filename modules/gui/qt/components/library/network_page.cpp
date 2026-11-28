@@ -473,8 +473,14 @@ void NetworkPage::showTiles()
     body->setCurrentWidget( tilesPage );
     header->search()->clear();
     filter->setText( QString() );
+    /* the keyboard goes back to the tile that was opened, as a folder's
+     * Back does to its card; the page when that share went away */
+    QWidget *opened = tilesPage;
+    foreach( NetworkTile *tile, topIsItem ? lanTiles : streamTiles )
+        if( topIsItem ? tile->source == top : tile->text() == topTitle )
+            opened = tile;
     topIsItem = false;
-    tilesPage->setFocus();
+    opened->setFocus( Qt::OtherFocusReason );
     updateState();
 }
 
