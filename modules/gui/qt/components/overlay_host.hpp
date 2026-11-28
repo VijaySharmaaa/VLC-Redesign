@@ -55,6 +55,7 @@ protected:
 private:
     QList<QWidget *> shownDrawers() const;
     void raiseDrawers();
+    bool showing;   /* inside a show: it must not reorder the windows */
 };
 
 /* The first enabled control inside root that Tab reaches (focus chain

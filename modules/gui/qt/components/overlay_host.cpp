@@ -35,7 +35,8 @@ OverlayWindow::OverlayWindow( QWidget *owner, InputMode input )
     : QWidget( owner, Qt::Tool | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint
                       | Qt::WindowDoesNotAcceptFocus
                       | ( input == PassInput ? Qt::WindowTransparentForInput
-                                             : Qt::WindowFlags() ) )
+                                             : Qt::WindowFlags() ) ),
+      showing( false )
 {
     setAcceptDrops( input == TakeInput );
     setAttribute( Qt::WA_TranslucentBackground );
@@ -72,8 +73,13 @@ void OverlayWindow::keyPressEvent( QKeyEvent *e )
 bool OverlayWindow::nativeEvent( const QByteArray &type, void *message, long *result )
 {
 #ifdef _WIN32
-    /* a click is not a request for the keys: the owner keeps them */
     MSG *msg = static_cast<MSG *>( message );
+    /* A show of an owned window brings its owner group to the top: the
+     * main window would cover the dialogs open over it (Media Information,
+     * Messages). The overlay keeps its place, above its owner. */
+    if( msg->message == WM_WINDOWPOSCHANGING && showing )
+        reinterpret_cast<WINDOWPOS *>( msg->lParam )->flags |= SWP_NOZORDER | SWP_NOOWNERZORDER;
+    /* a click is not a request for the keys: the owner keeps them */
     if( msg->message == WM_MOUSEACTIVATE )
     {
         *result = MA_NOACTIVATE;
@@ -95,7 +101,9 @@ void OverlayWindow::giveFocusBack()
 void OverlayWindow::setVisible( bool visible )
 {
     const bool wasVisible = isVisible();
+    showing = visible && !wasVisible;
     QWidget::setVisible( visible );
+    showing = false;
     if( visible && !wasVisible )
         raiseDrawers();
 }
