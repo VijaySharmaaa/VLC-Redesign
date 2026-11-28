@@ -403,6 +403,9 @@ namespace RedesignTokens
         /* not in tokens.json: below Cancel and Save, as much as above them */
         static const int FooterBelow = 16;
         static const int ContentMaxW = 720;   /* the prototype's max-width */
+        /* not in tokens.json: when the page is narrower than the column,
+         * the column leaves this much before a section's scroll bar */
+        static const int ScrollGap = 8;
         /* the card and its rows */
         static const int CardRadius = 8, RowMinH = 60, RowPadX = 18, RowPadY = 12;
         static const int RowGap = 20, DescGap = 3, ButtonGap = 8;
@@ -412,9 +415,10 @@ namespace RedesignTokens
          * (it narrows to 180 at XS) */
         static const int ControlMinW = 240, ControlMinWXS = 180;
         /* not in tokens.json: the Hotkeys table shows at least this many
-         * rows and takes the rest of the page's height; from 1280x800 up
-         * only the table scrolls, a shorter window scrolls the page too */
-        static const int HotkeysMinRows = 3;
+         * rows and takes the rest of the page's height; from 1280x800 up,
+         * with the now-playing bar shown, only the table scrolls, a
+         * shorter window scrolls the page too */
+        static const int HotkeysMinRows = 2;
         /* a hotkey's keycap: the prototype's padding 4/10, radius 5, mono
          * 12, an ink 0.10 outline, 2 px at the bottom */
         static const int KeycapPadY = 4, KeycapPadX = 10, KeycapRadius = 5, KeycapBottom = 2;

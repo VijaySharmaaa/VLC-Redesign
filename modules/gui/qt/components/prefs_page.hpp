@@ -79,6 +79,7 @@ private:
     QLabel *title;
     QStackedWidget *stack;
     QWidget *advanced;
+    QWidget *buttonBar;     /* Cancel and Save, as wide as the column */
     QPushButton *showAll, *resetButton, *cancelButton, *saveButton;
     SPrefsPanel *panels[SPrefsMax];
     bool edited[SPrefsMax]; /* the panel got input or focus since built */

@@ -581,6 +581,16 @@ static void toRows( QWidget *box, const QString &orphan, bool inCard, bool place
         layout->addStretch( 1 );
 }
 
+/* the prototype's content column: the sections' forms, Advanced and the
+ * Cancel/Save row share its edges; a page narrower than the column keeps
+ * room for a form's scroll bar, shown or not */
+static int columnWidth( const QWidget *stack )
+{
+    const Theme *t = Theme::instance();
+    return qMin( t->px( Prefs::ContentMaxW ),
+                 stack->width() - t->px( Size::ScrollBarW ) - t->px( Prefs::ScrollGap ) );
+}
+
 PrefsPage::PrefsPage( intf_thread_t *_p_intf, QWidget *_tabAnchor )
     : QWidget( NULL ), p_intf( _p_intf ), tabAnchor( _tabAnchor ), section( SPrefsDefaultCat ),
       narrow( false ), watcher( NULL )
@@ -606,6 +616,7 @@ PrefsPage::PrefsPage( intf_thread_t *_p_intf, QWidget *_tabAnchor )
     title->setFont( titleFont );
     right->addWidget( title );
     stack = new QStackedWidget;
+    stack->installEventFilter( this );  /* its width sets the column's (eventFilter) */
     right->addWidget( stack, 1 );
 
     /* Advanced: the complete tree and Reset ("Log to file" has no option, P5-4) */
@@ -630,11 +641,9 @@ PrefsPage::PrefsPage( intf_thread_t *_p_intf, QWidget *_tabAnchor )
                                     qtr( "Restore every setting to its default." ), resetButton, false ) );
     advLayout->addWidget( card );
     advLayout->addStretch( 1 );
-    advanced->setMaximumWidth( t->px( Prefs::ContentMaxW ) );
     stack->addWidget( advanced );
 
-    QWidget *buttonBar = new QWidget;
-    buttonBar->setMaximumWidth( t->px( Prefs::ContentMaxW ) );  /* the column's end */
+    buttonBar = new QWidget;
     QHBoxLayout *buttons = new QHBoxLayout( buttonBar );
     buttons->setContentsMargins( 0, 0, 0, 0 );
     buttons->setSpacing( t->px( Prefs::ButtonGap ) );
@@ -722,6 +731,8 @@ void PrefsPage::showSection( int i )
     {
         panels[i] = new SPrefsPanel( p_intf, stack, i );
         stack->addWidget( panels[i] );
+        /* the panel's form on the column's edges, without the panel's inset */
+        panels[i]->layout()->setContentsMargins( 0, 0, 0, 0 );
         /* the page's title names the section: the panel's own goes */
         QLayoutItem *panelTitle = panels[i]->layout()->itemAt( 0 );
         if( panelTitle && panelTitle->widget() )
@@ -730,8 +741,8 @@ void PrefsPage::showSection( int i )
          * no focus ring), Tab scrolls to the control it reaches */
         QScrollArea *scroller = panels[i]->findChild<QScrollArea *>();
         scroller->setFocusPolicy( Qt::NoFocus );
-        /* the prototype's content column; the scroll bar stays at the edge */
-        scroller->widget()->setMaximumWidth( Theme::instance()->px( Prefs::ContentMaxW ) );
+        /* the content column; the scroll bar stays at the edge */
+        scroller->widget()->setMaximumWidth( columnWidth( stack ) );
         QList<QWidget *> order;
         toRows( scroller->widget(), QString(), false, false, order );
         sizeFields( scroller->widget() );
@@ -819,6 +830,17 @@ bool PrefsPage::eventFilter( QObject *o, QEvent *e )
 {
     switch( e->type() )
     {
+    case QEvent::Resize:
+        if( o == stack )
+        {
+            const int w = columnWidth( stack );
+            advanced->setMaximumWidth( w );
+            buttonBar->setMaximumWidth( w );
+            for( int i = 0; i < SPrefsMax; i++ )
+                if( panels[i] )
+                    panels[i]->findChild<QScrollArea *>()->widget()->setMaximumWidth( w );
+        }
+        break;
     case QEvent::MouseButtonPress:
     case QEvent::MouseButtonDblClick:
     case QEvent::KeyPress:
