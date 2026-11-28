@@ -2026,6 +2026,11 @@ void MainInterface::toggleMiniPlayer()
             show();
         raise();
         activateWindow();
+        /* an XS drawer held back behind the mini player is back over the
+         * page: it takes the keys, as when it opened (Esc gives them back) */
+        foreach( SidePanel *panel, findChildren<SidePanel *>() )
+            if( panel->isWindow() && panel->isVisible() )
+                panel->activateWindow();
     }
     emit miniPlayerToggled( b_mini );
 }
