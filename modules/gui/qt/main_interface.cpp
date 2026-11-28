@@ -127,10 +127,28 @@ namespace
         return false;
     }
 
+    /* No other Tab stop in its window (the player header's back button,
+     * the mini player's Restore chip): an arrow's focus move goes nowhere */
+    bool aloneInWindow( QWidget *w )
+    {
+        for( QWidget *n = w->nextInFocusChain(); n && n != w; n = n->nextInFocusChain() )
+            if( n->window() == w->window() && ( n->focusPolicy() & Qt::TabFocus )
+             && n->isVisible() && n->isEnabled() )
+                return false;
+        return true;
+    }
+
+    bool isArrow( int key )
+    {
+        return key == Qt::Key_Left || key == Qt::Key_Right
+            || key == Qt::Key_Up || key == Qt::Key_Down;
+    }
+
     /* Buttons in the player's windows click on Enter too. Space on one of
      * the player controls is the player's (play/pause), as if nothing had
-     * focus; anywhere else (sidebar, pages, sheets) it presses the focused
-     * button, as Windows does. Dialogs and pop-ups keep their own keys. */
+     * focus, and so are the arrows on one alone in its window; anywhere
+     * else (sidebar, pages, sheets) Space presses the focused button, as
+     * Windows does. Dialogs and pop-ups keep their own keys. */
     class ButtonKeys : public QObject
     {
     public:
@@ -151,7 +169,9 @@ namespace
             QKeyEvent *ke = static_cast<QKeyEvent *>( e );
             if( ke->modifiers() & ~Qt::KeypadModifier )
                 return false;
-            if( ke->key() == Qt::Key_Space && inPlayerControls( button ) )
+            if( ( ke->key() == Qt::Key_Space
+               || ( isArrow( ke->key() ) && aloneInWindow( button ) ) )
+             && inPlayerControls( button ) )
             {
                 e->ignore();    /* on to the window, whose hotkeys get it */
                 return true;
