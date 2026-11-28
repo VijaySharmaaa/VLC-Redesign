@@ -24,6 +24,7 @@
 #include "components/spectrum.hpp"
 #include "components/overlay_host.hpp"         /* OverlayWindow, OverlayHost */
 #include "components/controller_widget.hpp"      /* SoundWidget */
+#include "components/drop_overlay.hpp"
 #include "components/library/library_widgets.hpp" /* metaSeparator */
 #include "components/playlist/playlist_model.hpp"
 #include "components/playlist/sorting.h"
@@ -48,6 +49,7 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QListView>
+#include <QMimeData>
 #include <QPainter>
 #include <QtMath>
 #include <QPropertyAnimation>
@@ -978,6 +980,7 @@ MiniPlayer::MiniPlayer( intf_thread_t *_p_i, NowPlayingInfo *_info, QWidget *par
     connect( restore, &QToolButton::clicked, this, &MiniPlayer::restoreRequested );
     chipHost = new OverlayHost( art, this );
     connect( chipHost, &OverlayHost::changed, this, &MiniPlayer::placeChip );
+    dropTarget = new DropOverlay( this );
 
     l->addWidget( new ThinSeekBar( p_intf, this ) );
 
@@ -1129,6 +1132,7 @@ void MiniPlayer::mouseMoveEvent( QMouseEvent *e )
 
 void MiniPlayer::dragEnterEvent( QDragEnterEvent *e )
 {
+    dropTarget->setActive( e->mimeData()->hasUrls() );
     e->acceptProposedAction();
 }
 
@@ -1137,9 +1141,16 @@ void MiniPlayer::dragMoveEvent( QDragMoveEvent *e )
     e->acceptProposedAction();
 }
 
+void MiniPlayer::dragLeaveEvent( QDragLeaveEvent *e )
+{
+    dropTarget->setActive( false );
+    e->accept();
+}
+
 /* plays as a drop on the main window does */
 void MiniPlayer::dropEvent( QDropEvent *e )
 {
+    dropTarget->setActive( false );   /* before the drop starts playback */
     if( p_intf->p_sys->p_mi )
         p_intf->p_sys->p_mi->dropEventPlay( e, true );
 }

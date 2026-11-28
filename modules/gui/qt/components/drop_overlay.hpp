@@ -27,8 +27,8 @@
 
 class QPropertyAnimation;
 
-/* Covers the whole window. Input-transparent, so the drop itself still
- * lands on MainInterface::dropEvent. */
+/* Covers the whole window, less an XS drawer over it. Input-transparent,
+ * so the drop itself still lands on the window's dropEvent. */
 class DropOverlay : public OverlayWindow
 {
 public:

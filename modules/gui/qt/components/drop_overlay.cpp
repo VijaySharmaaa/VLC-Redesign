@@ -73,7 +73,7 @@ void DropOverlay::place()
         hide();
         return;
     }
-    setGeometry( host->targetRect() );
+    setGeometry( uncovered( host->targetRect() ) );   /* not behind an XS drawer */
     show();
 }
 

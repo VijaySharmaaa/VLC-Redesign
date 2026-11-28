@@ -41,6 +41,7 @@ class SoundWidget;
 class QPropertyAnimation;
 class OverlayWindow;
 class OverlayHost;
+class DropOverlay;
 
 /* Shared with the library pages (components/library); timeString() is in
  * util/customwidgets.hpp */
@@ -207,6 +208,7 @@ protected:
     void closeEvent( QCloseEvent * ) Q_DECL_OVERRIDE;
     void dragEnterEvent( QDragEnterEvent * ) Q_DECL_OVERRIDE;
     void dragMoveEvent( QDragMoveEvent * ) Q_DECL_OVERRIDE;
+    void dragLeaveEvent( QDragLeaveEvent * ) Q_DECL_OVERRIDE;
     void dropEvent( QDropEvent * ) Q_DECL_OVERRIDE;
     bool focusNextPrevChild( bool ) Q_DECL_OVERRIDE;
     bool eventFilter( QObject *, QEvent * ) Q_DECL_OVERRIDE;
@@ -220,6 +222,7 @@ private:
     OverlayWindow *chip;    /* Restore's window */
     QToolButton *restore;
     OverlayHost *chipHost;
+    DropOverlay *dropTarget;   /* "Drop to play", as on the main window */
     QElidingLabel *title;
     QLabel *time;
     QPoint dragOffset;
