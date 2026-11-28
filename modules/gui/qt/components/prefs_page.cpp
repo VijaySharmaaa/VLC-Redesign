@@ -354,6 +354,13 @@ static QFrame *buildRow( const Row &r, const QString &orphan, bool first, QList<
             break;
         }
     }
+    /* a slider and its value (a plain widget, not a zone) are wider than the
+     * field column, with a switch beside them past its left edge: their own
+     * line under the name, after the switch in Tab order */
+    QList<QWidget *> below;
+    for( int i = controls.count() - 1; i >= 0; i-- )
+        if( controls[i]->metaObject() == &QWidget::staticMetaObject )
+            below.prepend( controls.takeAt( i ) );
     const QString plainName = name->text().remove( QLatin1Char( '&' ) );
     int fields = 0;
     foreach( QWidget *w, controls )
@@ -407,6 +414,11 @@ static QFrame *buildRow( const Row &r, const QString &orphan, bool first, QList<
 
     QFrame *row = cardRow( name, desc, controls, first );
     QVBoxLayout *text = static_cast<QVBoxLayout *>( row->layout()->itemAt( 0 )->layout() );
+    for( int i = 0; i < below.count(); i++ )
+    {
+        text->insertWidget( 1 + i, below[i], 0, Qt::AlignLeading );
+        addFocus( below[i], order );
+    }
     foreach( QLabel *note, r.notes )
     {
         note->setProperty( "role", "hint" );
