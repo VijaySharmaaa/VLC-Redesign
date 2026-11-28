@@ -59,6 +59,7 @@ private:
     HIMAGELIST himl;
     ITaskbarList3 *p_taskbl;
     UINT taskbar_wmsg;
+    bool b_frameFullScreen;   /* the margins updateCustomFrame() last set */
 
 private slots:
     void changeThumbbarButtons( int );

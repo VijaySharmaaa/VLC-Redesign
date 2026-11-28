@@ -108,6 +108,7 @@ MainInterfaceWin32::MainInterfaceWin32( intf_thread_t *_p_intf )
     : MainInterface( _p_intf, WinTheme::isWin11() )
     , himl( NULL )
     , p_taskbl( NULL )
+    , b_frameFullScreen( false )
 {
     /* Volume keys */
     _p_intf->p_sys->disable_volume_keys = var_InheritBool( _p_intf, "qt-disable-volume-keys" );
@@ -157,14 +158,17 @@ void MainInterfaceWin32::updateCustomFrame( bool fullscreen )
     /* ... and its restore rectangle must follow the margins as a normal
      * window does: Windows framed it with the old ones (the caption, at
      * the start of a maximised window), so each restart grew it by the
-     * caption height. Not for a hidden window: SetWindowPlacement shows it */
+     * caption height. Not for a hidden window: SetWindowPlacement shows it.
+     * Not to or from full screen: Qt keeps the normal rect it had, and the
+     * restore rect never had the full-screen frame */
     QPlatformNativeInterface *native = QGuiApplication::platformNativeInterface();
     const QMargins oldMargins = qvariant_cast<QMargins>(
             native->windowProperty( windowHandle()->handle(), "WindowsCustomMargins" ) );
     WINDOWPLACEMENT placement;
     placement.length = sizeof( placement );
-    const bool placed = zoomed && oldMargins != margins && IsWindowVisible( hwnd )
-                     && GetWindowPlacement( hwnd, &placement );
+    const bool placed = zoomed && oldMargins != margins && !fullscreen && !b_frameFullScreen
+                     && IsWindowVisible( hwnd ) && GetWindowPlacement( hwnd, &placement );
+    b_frameFullScreen = fullscreen;
     native->setWindowProperty( windowHandle()->handle(), "WindowsCustomMargins",
                                QVariant::fromValue( margins ) );
     /* Windows moved the client by the caption height; Qt learns it from a
