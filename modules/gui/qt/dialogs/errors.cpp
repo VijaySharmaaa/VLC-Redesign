@@ -85,7 +85,6 @@ ErrorsDialog::ErrorsDialog( intf_thread_t *_p_intf )
     /* selectable text, not a field: no caret, no focus ring, no Tab stop */
     body->setTextInteractionFlags( Qt::TextSelectableByMouse );
     body->setFocusPolicy( Qt::NoFocus );
-    body->setAccessibleName( qtr( "Error details" ) );
     /* the label's own menu would copy the MRL's break marks (updateBody) */
     body->setContextMenuPolicy( Qt::CustomContextMenu );
     connect( body, &QWidget::customContextMenuRequested, this, [this]( const QPoint &pos ) {
@@ -252,7 +251,7 @@ void ErrorsDialog::updateBody()
     const QString mono = QString( "<span style=\"font-family:'%1'; color:%2\">" )
                              .arg( t->font( Theme::Mono ).family(),
                                    t->color( Theme::Text ).name() );
-    QStringList html;
+    QStringList html, plain;
     for( int i = 0; i < entries.count(); i++ )
     {
         const QString &text = entries[i].second;
@@ -280,10 +279,17 @@ void ErrorsDialog::updateBody()
         part.replace( QLatin1Char( '\n' ), QLatin1String( "<br>" ) );
         /* the latest error's title is the heading; older ones name theirs */
         if( i < entries.count() - 1 )
+        {
             part = QString( "<b>%1</b><br>%2" ).arg( entries[i].first.toHtmlEscaped(), part );
+            plain.prepend( entries[i].first + QLatin1Char( '\n' ) + text );
+        }
+        else
+            plain.prepend( text );
         html.prepend( part );
     }
     body->setText( html.join( QLatin1String( "<br><br>" ) ) );
+    /* screen readers get the text without the MRL's break marks */
+    body->setAccessibleName( plain.join( QLatin1String( "\n\n" ) ) );
 }
 
 void ErrorsDialog::close()
