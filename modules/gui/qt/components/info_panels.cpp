@@ -501,14 +501,20 @@ public:
         {
             p->setFont( t->font( Theme::Overline ) );
             p->setPen( t->color( Theme::Dim ) );
-            p->drawText( cell.adjusted( 0, 0, 0, -t->px( Dialogs::InfoHeadingBelow ) ),
+            /* room for the focus ring before the text, which would cut its first letter */
+            const int ring = 2 * Size::FocusRing;
+            p->drawText( cell.adjusted( ring, 0, -ring, -t->px( Dialogs::InfoHeadingBelow ) ),
                          QStyle::visualAlignment( dir, Qt::AlignLeading | Qt::AlignBottom )
                          | Qt::TextSingleLine, index.data().toString() );
+            if( currentRow( option, index ) )
+                Theme::paintFocusRing( p, cell, t->metric( Theme::RadiusXs ) );
             p->restore();
             return;
         }
         const QAbstractItemView *view = qobject_cast<const QAbstractItemView *>( option.widget );
-        const QRect area = view ? view->viewport()->rect() : cell;
+        /* the row's two cells, which can end short of the viewport's edge */
+        const QRect area = view ? view->visualRect( index.sibling( index.row(), 0 ) )
+                                  | view->visualRect( index.sibling( index.row(), 1 ) ) : cell;
         const bool first = index.row() == 0;
         const bool last = index.row() == index.model()->rowCount( index.parent() ) - 1;
         const int radius = t->px( Size::RadiusLg );
@@ -529,6 +535,10 @@ public:
             p->drawLine( QPointF( card.left(), cell.top() + .5 ),
                          QPointF( card.right(), cell.top() + .5 ) );
         }
+        /* the current row, its ring across both cells */
+        if( currentRow( option, index ) )
+            Theme::paintFocusRing( p, QRectF( area.left(), cell.top(), area.width(), cell.height() ),
+                                   t->metric( Theme::RadiusXs ) );
         const bool key = index.column() == 0;
         p->setFont( t->font( Theme::Body ) );
         p->setPen( t->color( key ? Theme::Mute : Theme::Text ) );
@@ -574,6 +584,17 @@ public:
     }
 
 private:
+    /* the keyboard's current row, in either cell: with no selection, the
+     * row's ring is the only place sighted keyboard users see it */
+    static bool currentRow( const QStyleOptionViewItem &option, const QModelIndex &index )
+    {
+        const QAbstractItemView *view = qobject_cast<const QAbstractItemView *>( option.widget );
+        if( !view || !Theme::showsFocus( view ) )
+            return false;
+        const QModelIndex current = view->currentIndex();
+        return current.row() == index.row() && current.parent() == index.parent();
+    }
+
     /* the key after the card's inset, the value after the key's gap */
     static QRect textRect( const QStyleOptionViewItem &option, bool key )
     {
@@ -585,6 +606,16 @@ private:
                 cell.adjusted( key ? padX : 0, 0, key ? -t->px( Dialogs::InfoKeyGap ) : -padX, 0 ) );
     }
 };
+
+/* A row's value and its unit in one column (2.1.5); the key cell, where the
+ * keyboard's current index stays, reads both to a screen reader */
+static void setStat( QTreeWidgetItem *item, const QString &value )
+{
+    const QString unit = item->data( 1, Qt::UserRole ).toString();
+    item->setText( 1, unit.isEmpty() || value.isEmpty() ? value : value + ' ' + unit );
+    item->setData( 0, Qt::AccessibleTextRole, value.isEmpty() ? QString()
+                   : item->text( 0 ) + QLatin1String( ", " ) + item->text( 1 ) );
+}
 
 /* The Codec and Statistics trees: cards of rows, no header, decoration,
  * indentation or selection */
@@ -599,6 +630,9 @@ static void setupInfoCards( QTreeWidget *tree )
     tree->setIndentation( 0 );
     tree->setSelectionMode( QAbstractItemView::NoSelection );
     tree->setItemDelegate( new InfoCardDelegate( tree ) );
+    /* the view repaints only the current cell; the ring spans the row */
+    QObject::connect( tree->selectionModel(), &QItemSelectionModel::currentChanged,
+                      tree->viewport(), [tree]() { tree->viewport()->update(); } );
     /* the cards sit on the dialog's surface, not the tab pane's panel, so
      * the Dim headings keep their contrast (2.1.4) */
     tree->parentWidget()->setBackgroundRole( QPalette::Base );
@@ -657,7 +691,7 @@ void InfoPanel::update( input_item_t *p_item)
                 heading += QString::fromUtf8( " \xC2\xB7 " ) + value;   /* middle dot */
             QTreeWidgetItem *child_item = new QTreeWidgetItem();
             child_item->setText( 0, name );
-            child_item->setText( 1, value );
+            setStat( child_item, value );
             current_item->addChild(child_item);
         }
         current_item->setText( 0, heading );
@@ -686,13 +720,6 @@ void InfoPanel::saveCodecsInfo()
  * Fourth Panel - Stats
  * Displays the Statistics for reading/displaying in a tree
  */
-/* A statistic's value and its unit in one column (2.1.5) */
-static void setStat( QTreeWidgetItem *item, const QString &value )
-{
-    const QString unit = item->data( 1, Qt::UserRole ).toString();
-    item->setText( 1, unit.isEmpty() || value.isEmpty() ? value : value + ' ' + unit );
-}
-
 InputStatsPanel::InputStatsPanel( QWidget *parent ): QWidget( parent )
 {
      QVBoxLayout *layout = new QVBoxLayout(this);
@@ -766,6 +793,8 @@ InputStatsPanel::InputStatsPanel( QWidget *parent ): QWidget( parent )
 
     statsView = new VLCStatsView( this );
     statsView->setFrameStyle( QFrame::NoFrame );
+    /* decorative: the rows above give the bitrate (QGraphicsView takes Tab) */
+    statsView->setFocusPolicy( Qt::NoFocus );
     statsView->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
     input_bitrate_graph->setSizeHint( 1, QSize(0, 100) );
     /* inside the card's inset, as the rows' text */
@@ -781,6 +810,9 @@ InputStatsPanel::InputStatsPanel( QWidget *parent ): QWidget( parent )
     };
     applyTheme();
     connect( Theme::instance(), &Theme::changed, graphLabel, applyTheme );
+    /* the row's key cell is the label widget: the same words for the reader */
+    input_bitrate_graph->setData( 0, Qt::AccessibleTextRole,
+                                  QString( qtr("Last 60 seconds") + QLatin1String( ", " ) + qtr("Overall") ) );
     graphLabel->setContentsMargins( padX, padY, 0, padY );
     QWidget *graph = new QWidget;
     QHBoxLayout *graphLayout = new QHBoxLayout( graph );
