@@ -154,16 +154,34 @@ void MainInterfaceWin32::updateCustomFrame( bool fullscreen )
      * must keep its rectangle */
     RECT before;
     const bool zoomed = IsZoomed( hwnd ) && GetWindowRect( hwnd, &before );
-    QGuiApplication::platformNativeInterface()->setWindowProperty(
-            windowHandle()->handle(), "WindowsCustomMargins", QVariant::fromValue( margins ) );
+    /* ... and its restore rectangle must follow the margins as a normal
+     * window does: Windows framed it with the old ones (the caption, at
+     * the start of a maximised window), so each restart grew it by the
+     * caption height. Not for a hidden window: SetWindowPlacement shows it */
+    QPlatformNativeInterface *native = QGuiApplication::platformNativeInterface();
+    const QMargins oldMargins = qvariant_cast<QMargins>(
+            native->windowProperty( windowHandle()->handle(), "WindowsCustomMargins" ) );
+    WINDOWPLACEMENT placement;
+    placement.length = sizeof( placement );
+    const bool placed = zoomed && oldMargins != margins && IsWindowVisible( hwnd )
+                     && GetWindowPlacement( hwnd, &placement );
+    native->setWindowProperty( windowHandle()->handle(), "WindowsCustomMargins",
+                               QVariant::fromValue( margins ) );
     /* Windows moved the client by the caption height; Qt learns it from a
      * queued event: take it now, or a resize() right after (the video
      * closing at the end of full screen) moves the window by that height */
     QWindowSystemInterface::flushWindowSystemEvents( QEventLoop::ExcludeUserInputEvents );
     if( zoomed )
+    {
         SetWindowPos( hwnd, NULL, before.left, before.top, before.right - before.left,
                       before.bottom - before.top,
                       SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED );
+        if( placed )
+        {
+            placement.rcNormalPosition.top += oldMargins.top() - margins.top();
+            SetWindowPlacement( hwnd, &placement );
+        }
+    }
 }
 
 /* A maximised client rect covering the whole monitor reads as full screen
