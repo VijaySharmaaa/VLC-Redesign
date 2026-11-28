@@ -31,6 +31,7 @@
 
 #include <QSystemTrayIcon>
 #include <QStackedWidget>
+#include <QPointer>
 
 #ifdef _WIN32
 # include <shobjidl.h>
@@ -225,6 +226,7 @@ protected:
     QTimer              *resumeTimer;
     int64_t             i_resumeTime;
     int                 i_resumePanelGrowth; /* what showing it added to the height */
+    QPointer<QWidget>   focusBeforeFullScreen;
 
     /* Status Bar */
     QLabel              *nameLabel;

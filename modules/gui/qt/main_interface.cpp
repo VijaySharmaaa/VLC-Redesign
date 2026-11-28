@@ -709,7 +709,7 @@ void MainInterface::hideResumePanel()
                 resizeWindow( width(), height() - i_resumePanelGrowth );
             i_resumePanelGrowth = 0;
         }
-        resumePanel->hide();
+        setPartVisible( resumePanel, false );   /* Continue by Enter or Tab */
         resumeTimer->stop();
     }
 }
@@ -1340,6 +1340,11 @@ void MainInterface::setVideoFullScreen( bool fs )
     /* the video lives in the main window, hidden behind the mini player */
     if( fs && isMiniPlayerVisible() )
         toggleMiniPlayer();
+    /* the control that went full screen (F on Seek, Enter on the deck's
+     * button) has the keys again after it: setPartVisible() gave them to
+     * the window */
+    if( fs && !b_videoFullScreen )
+        focusBeforeFullScreen = focusWidget();
     b_videoFullScreen = fs;
     if( fs )
     {
@@ -1378,6 +1383,9 @@ void MainInterface::setVideoFullScreen( bool fs )
     else
     {
         setMinimalView( b_minimalView );
+        if( focusBeforeFullScreen && focusBeforeFullScreen->isVisible() )
+            focusBeforeFullScreen->setFocus( Qt::OtherFocusReason );
+        focusBeforeFullScreen.clear();
         setInterfaceFullScreen( b_interfaceFullScreen );
         if( lastWinScreen != NULL )
             windowHandle()->setScreen(lastWinScreen);
@@ -1671,6 +1679,10 @@ void MainInterface::showPlaylistPanel( bool b_show )
         if( audioPage )
             audioPage->followEdits( playlistPanel->plModel() );
     }
+    /* as setPartVisible(): the docked panel's list or filter would hand
+     * the keys to the next Tab stop, Seek */
+    if( !b_show && playlistPanel->isAncestorOf( focusWidget() ) )
+        setFocus();
     playlistPanel->setOpen( b_show );
     THEDP->setPanelShown( PLAYLIST_ACTION, b_show );
 }
