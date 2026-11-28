@@ -128,6 +128,7 @@ void vout_window_SetInhibition(vout_window_t *window, bool enabled)
 #include <vlc_vout_display.h>
 #include "window.h"
 #include "event.h"
+#include "vout_internal.h"
 
 typedef struct vout_display_window
 {
@@ -151,6 +152,11 @@ static void vout_display_window_ResizeNotify(vout_window_t *window,
     if (state->vd != NULL)
         vout_display_SendEventDisplaySize(state->vd, width, height);
     vlc_mutex_unlock(&state->lock);
+
+    /* The display only applies the new size when its thread next wakes up,
+     * which can be 100 ms later while paused: wake it now. */
+    vout_thread_t *vout = (vout_thread_t *)window->obj.parent;
+    vout_control_Wake(&vout->p->control);
 }
 
 static void vout_display_window_CloseNotify(vout_window_t *window)
