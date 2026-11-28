@@ -28,6 +28,7 @@
 #include "components/library/library_widgets.hpp"     /* setupSearchField */
 #include "input_manager.hpp"
 #include "components/playlist/playlist.hpp"         /* PlaylistWidget::enqueueDrop */
+#include "components/drop_overlay.hpp"            /* DropHighlight */
 #include "dialogs_provider.hpp"
 #include "menus.hpp"                    /* MENU_KEY_* */
 #include "util/customwidgets.hpp"                   /* timeString */
@@ -308,6 +309,7 @@ PlaylistPanel::PlaylistPanel( intf_thread_t *_p_intf, QBoxLayout *_dock, QWidget
 
     /* the list takes its own reordering drags, other drops come here */
     setAcceptDrops( true );
+    dropTarget = new DropHighlight( qtr( "Drop to add to playlist" ), content );
 }
 
 void PlaylistPanel::updateCount()
@@ -403,11 +405,20 @@ bool PlaylistPanel::eventFilter( QObject *obj, QEvent *e )
 void PlaylistPanel::dragEnterEvent( QDragEnterEvent *e )
 {
     if( e->mimeData()->hasUrls() )
+    {
         e->acceptProposedAction();
+        dropTarget->setActive( true );
+    }
+}
+
+void PlaylistPanel::dragLeaveEvent( QDragLeaveEvent * )
+{
+    dropTarget->setActive( false );
 }
 
 void PlaylistPanel::dropEvent( QDropEvent *e )
 {
+    dropTarget->setActive( false );
     PlaylistWidget::enqueueDrop( p_intf, e );
 }
 

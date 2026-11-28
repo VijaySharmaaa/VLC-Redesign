@@ -46,4 +46,20 @@ private:
     bool active;
 };
 
+/* The same target inside a widget (the playlist, whose drops queue):
+ * a child laid over its parent, taking no input, so the drag stays the
+ * parent's. Without the fade. */
+class DropHighlight : public QWidget
+{
+public:
+    DropHighlight( const QString &label, QWidget *parent );
+    void setActive( bool );
+
+protected:
+    void paintEvent( QPaintEvent * ) Q_DECL_OVERRIDE;
+
+private:
+    QString label;
+};
+
 #endif

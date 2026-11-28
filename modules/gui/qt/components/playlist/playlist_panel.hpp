@@ -34,6 +34,7 @@ class QLineEdit;
 class QModelIndex;
 class PLModel;
 class PlListView;
+class DropHighlight;
 
 /* DESIGN_SPEC 6: the playlist docked at the right of the content area, on
  * its own PLModel of the main playlist; its filter and the separate
@@ -64,6 +65,7 @@ protected:
     bool eventFilter( QObject *, QEvent * ) Q_DECL_OVERRIDE;
     /* files dropped here are queued, as on the playlist window */
     void dragEnterEvent( QDragEnterEvent * ) Q_DECL_OVERRIDE;
+    void dragLeaveEvent( QDragLeaveEvent * ) Q_DECL_OVERRIDE;
     void dropEvent( QDropEvent * ) Q_DECL_OVERRIDE;
 
 private:
@@ -76,6 +78,7 @@ private:
     QLabel *count;
     QLineEdit *filter;
     QTimer countTimer;
+    DropHighlight *dropTarget;
 };
 
 #endif

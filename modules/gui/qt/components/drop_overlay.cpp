@@ -77,10 +77,10 @@ void DropOverlay::place()
     show();
 }
 
-void DropOverlay::paintEvent( QPaintEvent * )
+static void paintTarget( QWidget *w, const QString &label )
 {
     Theme *theme = Theme::instance();
-    QPainter p( this );
+    QPainter p( w );
     p.setRenderHint( QPainter::Antialiasing );
 
     /* dashed accent frame on an accent wash */
@@ -90,17 +90,16 @@ void DropOverlay::paintEvent( QPaintEvent * )
     const qreal inset = theme->px( O::DropInset ) + O::DropBorder / 2.; /* a line width: not scaled */
     p.setPen( QPen( theme->color( Theme::Accent ), O::DropBorder, Qt::DashLine ) );
     p.setBrush( wash );
-    p.drawRoundedRect( QRectF( rect() ).adjusted( inset, inset, -inset, -inset ),
+    p.drawRoundedRect( QRectF( w->rect() ).adjusted( inset, inset, -inset, -inset ),
                        frameRadius, frameRadius );
 
     /* centred card: icon over the label */
-    const QString label = qtr( "Drop to play" );
-    const QFontMetrics fm = fontMetrics();
+    const QFontMetrics fm = w->fontMetrics();
     const int iconPx = theme->px( O::DropIcon ), gap = theme->px( O::DropGap );
     const int padX = theme->px( O::DropCardPadX ), padY = theme->px( O::DropCardPadY );
     const QSize card( qMax( iconPx, fm.width( label ) ) + 2 * padX,
                       iconPx + gap + fm.height() + 2 * padY );
-    const QRect cardRect( rect().center() - QPoint( card.width() / 2, card.height() / 2 ), card );
+    const QRect cardRect( w->rect().center() - QPoint( card.width() / 2, card.height() / 2 ), card );
     const int cardRadius = theme->metric( Theme::RadiusTile );
     p.setPen( Qt::NoPen );
     p.setBrush( theme->color( Theme::Surface ) );
@@ -114,4 +113,33 @@ void DropOverlay::paintEvent( QPaintEvent * )
     p.drawText( QRect( cardRect.left(), cardRect.top() + padY + iconPx + gap,
                        cardRect.width(), fm.height() ),
                 Qt::AlignCenter, label );
+}
+
+void DropOverlay::paintEvent( QPaintEvent * )
+{
+    paintTarget( this, qtr( "Drop to play" ) );
+}
+
+DropHighlight::DropHighlight( const QString &_label, QWidget *parent )
+    : QWidget( parent ), label( _label )
+{
+    setFont( Theme::instance()->font( Theme::PanelTitle ) );
+    setAccessibleName( label );
+    setAttribute( Qt::WA_TransparentForMouseEvents );
+    hide();
+}
+
+void DropHighlight::setActive( bool on )
+{
+    if( on )
+    {
+        setGeometry( parentWidget()->rect() );
+        raise();
+    }
+    setVisible( on );
+}
+
+void DropHighlight::paintEvent( QPaintEvent * )
+{
+    paintTarget( this, label );
 }
