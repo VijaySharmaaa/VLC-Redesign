@@ -96,6 +96,7 @@ private:
     SeekPoints* chapters;
     bool b_classic;
     bool b_seekable;
+    bool b_refocus;        /* had the focus when it was disabled */
 
     QCommonStyle *alternativeStyle;
 

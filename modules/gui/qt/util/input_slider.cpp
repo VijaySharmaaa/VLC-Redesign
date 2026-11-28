@@ -61,6 +61,7 @@ SeekSlider::SeekSlider( intf_thread_t *p_intf, Qt::Orientation q, QWidget *_pare
 {
     isSliding = false;
     isJumping = false;
+    b_refocus = false;
     f_buffering = 0.0;
     mLoading = 0.0;
     chapters = NULL;
@@ -206,14 +207,28 @@ void SeekSlider::setPosition( float pos, int64_t time, int length )
 
     if( pos == -1.0  || ! b_seekable )
     {
+        /* between inputs too: Qt would hand the focus to the next Tab stop
+         * (Pause) without its ring, and the arrows walk the deck; the window
+         * keeps the keys until the bar is back */
+        if( hasFocus() )
+        {
+            b_refocus = true;
+            window()->setFocus();
+        }
         setEnabled( false );
         mTimeTooltip->hide();
         isSliding = false;
         setValue( 0 );
         return;
     }
-    else
+    else if( !isEnabled() )
+    {
         setEnabled( true );
+        QWidget *fw = window()->focusWidget();
+        if( b_refocus && ( !fw || fw == window() ) && isVisible() )
+            setFocus( Qt::TabFocusReason );
+        b_refocus = false;
+    }
 
     if( !isSliding )
     {
