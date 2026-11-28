@@ -228,7 +228,14 @@ void PLSelector::createItems()
                               THEPL->p_playing );
     playlistItem->treeItem()->setData( 0, SPECIAL_ROLE, QVariant( IS_PL ) );
     playlistItem->treeItem()->setData( 0, Qt::DecorationRole, QIcon( ":/sidebar/playlist.svg" ) );
-    setCurrentItem( playlistItem->treeItem() );
+    {
+        /* Qt 5.6's QTreeView announces every current item as the screen
+         * reader's focus, even in this tree not shown yet (the drawer's
+         * first Ctrl+L builds it): the view reads the current item from the
+         * model when shown, and nothing listens before the constructor ends */
+        QSignalBlocker quiet( selectionModel() );
+        setCurrentItem( playlistItem->treeItem() );
+    }
 
     /* ML */
     if( THEPL->p_media_library )
