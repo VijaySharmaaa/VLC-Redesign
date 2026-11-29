@@ -313,7 +313,8 @@ private:
 
 /* A page's or folder's state in the middle of its content area: loading
  * (the ring and a caption), or a glyph, a title, a text and up to two
- * buttons (empty folder, no results, could not be opened) */
+ * buttons (empty folder, no results, could not be opened). The keyboard
+ * is on the ring or the first button; Backspace or Esc asks to go back. */
 class LibraryNotice : public QWidget
 {
     Q_OBJECT
@@ -325,13 +326,19 @@ public:
     /* an empty button text hides that button */
     void showMessage( const char *icon, Theme::ColorRole, const QString &title, const QString &text,
                       const QString &primary, const QString &secondary );
+    void setBackEnabled( bool b ) { backEnabled = b; }
 
 signals:
     void primaryClicked();
     void secondaryClicked();
+    void backRequested();
+
+protected:
+    void keyPressEvent( QKeyEvent * ) Q_DECL_OVERRIDE;
 
 private:
     void setText( QLabel *, const QString & );
+    void setFocusTarget( QWidget * );
     void paintGlyph();
 
     LoadingRing *ring;
@@ -339,6 +346,7 @@ private:
     Theme::ColorRole glyphRole;
     QLabel *glyph, *title, *text;
     QPushButton *primary, *secondary;
+    bool backEnabled;
 };
 
 /* "2010 · 1080p · H.264 · 5.1": what preparsing found so far of an item's

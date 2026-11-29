@@ -215,6 +215,7 @@ NetworkPage::NetworkPage( intf_thread_t *_p_intf, QWidget *parent )
     /* the header's back shows only in a list */
     connect( header, &LibraryHeader::backRequested, browser, &LibraryBrowser::goBack );
     connect( list, &CardView::backRequested, browser, &LibraryBrowser::goBack );
+    connect( notice, &LibraryNotice::backRequested, browser, &LibraryBrowser::goBack );
     connect( list, &CardView::cardActivated, this, &NetworkPage::activate );
     connect( header->search(), &QLineEdit::textChanged, this, [this]( const QString &raw ) {
         const QString text = raw.trimmed();
@@ -502,6 +503,7 @@ void NetworkPage::updateState()
     header->setFolder( !inList ? QString()
                        : top == filter->mapToSource( root ) ? topTitle : root.data().toString() );
     list->setBackEnabled( inList );
+    notice->setBackEnabled( inList );
 
     lanHint->setVisible( lanTiles.isEmpty() );
     lanHint->setText( settle->isActive() ? qtr( "Looking for media servers and shares..." )

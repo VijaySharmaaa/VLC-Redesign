@@ -1094,7 +1094,8 @@ LoadingRing::LoadingRing( QWidget *parent ) : QWidget( parent )
 
 QSize LoadingRing::sizeHint() const
 {
-    const int px = Theme::instance()->px( Library::NoticeRing );
+    /* room for the focus ring around it */
+    const int px = Theme::instance()->px( Library::NoticeRing ) + 4 * Size::FocusRing;
     return QSize( px, px );
 }
 
@@ -1123,8 +1124,11 @@ void LoadingRing::paintEvent( QPaintEvent * )
     p.setRenderHint( QPainter::Antialiasing );
     const qreal w = t->px( Library::NoticeRingWidth );
     const int side = qMin( width(), height() );
-    const QRectF r = QRectF( ( width() - side ) / 2., ( height() - side ) / 2., side, side )
-                         .adjusted( w / 2, w / 2, -w / 2, -w / 2 );
+    const QRectF box( ( width() - side ) / 2., ( height() - side ) / 2., side, side );
+    if( Theme::showsFocus( this ) )
+        Theme::paintFocusRing( &p, box, ( side - Size::FocusRing ) / 2. );
+    const qreal in = 2 * Size::FocusRing + w / 2;
+    const QRectF r = box.adjusted( in, in, -in, -in );
     p.setPen( QPen( t->ink( InkAlpha::Track ), w ) );
     p.drawEllipse( r );
     /* the accent top quarter, turning clockwise (Qt's angles turn the other way) */
@@ -1137,7 +1141,7 @@ void LoadingRing::paintEvent( QPaintEvent * )
  * LibraryNotice
  **********************************************************************/
 LibraryNotice::LibraryNotice( QWidget *parent )
-    : QWidget( parent ), glyphIcon( NULL ), glyphRole( Theme::Dim )
+    : QWidget( parent ), glyphIcon( NULL ), glyphRole( Theme::Dim ), backEnabled( false )
 {
     QVBoxLayout *layout = noticeLayout( this );
     layout->addStretch( 1 );
@@ -1187,14 +1191,33 @@ void LibraryNotice::setText( QLabel *label, const QString &s )
         label->setFixedHeight( label->heightForWidth( label->width() ) );
 }
 
+/* the keyboard stays in the notice when its control goes: Qt would move
+ * it out, or nowhere when the page gives it a hidden proxy */
+void LibraryNotice::setFocusTarget( QWidget *w )
+{
+    const bool had = isAncestorOf( QApplication::focusWidget() );
+    setFocusProxy( w );
+    if( had )
+        w->setFocus( Qt::OtherFocusReason );
+}
+
+void LibraryNotice::keyPressEvent( QKeyEvent *e )
+{
+    if( backEnabled && ( e->key() == Qt::Key_Backspace || e->key() == Qt::Key_Escape ) )
+        emit backRequested();   /* as CardView, here while a folder loads or is empty */
+    else
+        QWidget::keyPressEvent( e );
+}
+
 void LibraryNotice::showLoading( const QString &caption )
 {
     glyph->hide();
     title->hide();
     setText( text, caption );
+    ring->show();
+    setFocusTarget( ring );
     primary->hide();
     secondary->hide();
-    ring->show();
     /* called for each row of a scan: Qt 5.6 tells screen readers of each set */
     if( accessibleName() != caption )
         setAccessibleName( caption );
@@ -1210,7 +1233,6 @@ void LibraryNotice::showMessage( const char *icon, Theme::ColorRole role, const 
                                  const QString &_text, const QString &primaryText,
                                  const QString &secondaryText )
 {
-    ring->hide();
     glyphIcon = icon;
     glyphRole = role;
     paintGlyph();
@@ -1221,6 +1243,8 @@ void LibraryNotice::showMessage( const char *icon, Theme::ColorRole role, const 
     primary->setVisible( !primaryText.isEmpty() );
     secondary->setText( secondaryText );
     secondary->setVisible( !secondaryText.isEmpty() );
+    setFocusTarget( primary );   /* every message has one */
+    ring->hide();
     if( accessibleName() != _title )
         setAccessibleName( _title );
 }

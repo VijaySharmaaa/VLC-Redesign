@@ -99,6 +99,7 @@ MediaPage::MediaPage( intf_thread_t *_p_intf, Kind _kind, QWidget *parent )
 
     connect( header, &LibraryHeader::backRequested, browser, &LibraryBrowser::goBack );
     connect( view, &CardView::backRequested, browser, &LibraryBrowser::goBack );
+    connect( notice, &LibraryNotice::backRequested, browser, &LibraryBrowser::goBack );
     connect( view, &CardView::cardActivated, this, &MediaPage::activate );
     connect( header->search(), &QLineEdit::textChanged, this, [this]( const QString &text ) {
         filter->setText( text );
@@ -217,6 +218,8 @@ void MediaPage::updateState()
     const QModelIndex root = rootIndex();
     header->setFolder( root.isValid() ? root.data().toString() : QString() );
     view->setBackEnabled( root.isValid() );
+    /* and from a top folder being listed, or that could not be */
+    notice->setBackEnabled( root.isValid() || browser->expanding() || browser->failed() );
 
     const bool scanning = settle->isActive();
     const QString search = header->search()->text().trimmed();
