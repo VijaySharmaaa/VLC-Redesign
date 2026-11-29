@@ -443,9 +443,13 @@ void VideoWidget::place()
             fitHost();
 #ifdef _WIN32
         /* in the mini player the picture is a stand-in: a disabled window
-         * passes its presses (and its vout's) to the window, to drag it */
-        EnableWindow( reinterpret_cast<HWND>( stable->winId() ),
-                      to->window()->objectName() != "miniPlayer" );
+         * passes its presses (and its vout's) to the window, to drag it,
+         * and its right-click to the window's menu (MiniPlayer), as the
+         * vout that shows one elsewhere does not get it */
+        const bool vout_mouse = to->window()->objectName() != "miniPlayer";
+        EnableWindow( reinterpret_cast<HWND>( stable->winId() ), vout_mouse );
+        stable->setContextMenuPolicy( vout_mouse ? Qt::PreventContextMenu
+                                                 : Qt::DefaultContextMenu );
 #endif
         reportSize();
     }

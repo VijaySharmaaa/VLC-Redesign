@@ -202,6 +202,9 @@ protected:
     void keyPressEvent( QKeyEvent * ) Q_DECL_OVERRIDE;
     void mousePressEvent( QMouseEvent * ) Q_DECL_OVERRIDE;
     void mouseMoveEvent( QMouseEvent * ) Q_DECL_OVERRIDE;
+    void mouseDoubleClickEvent( QMouseEvent * ) Q_DECL_OVERRIDE;
+    void wheelEvent( QWheelEvent * ) Q_DECL_OVERRIDE;
+    void contextMenuEvent( QContextMenuEvent * ) Q_DECL_OVERRIDE;
     void paintEvent( QPaintEvent * ) Q_DECL_OVERRIDE;
     void showEvent( QShowEvent * ) Q_DECL_OVERRIDE;
     void hideEvent( QHideEvent * ) Q_DECL_OVERRIDE;

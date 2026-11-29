@@ -28,6 +28,7 @@
 #include "components/library/library_widgets.hpp" /* metaSeparator */
 #include "components/playlist/playlist_model.hpp"
 #include "components/playlist/sorting.h"
+#include "dialogs_provider.hpp"                /* THEDP: the popup menu */
 #include "input_manager.hpp"
 #include "main_interface.hpp"                   /* dropEventPlay */
 #include "util/customwidgets.hpp"                /* QElidingLabel */
@@ -38,6 +39,7 @@
 #endif
 
 #include <vlc_input_item.h>
+#include <vlc_vout.h>
 
 #include <QAccessible>
 #include <QAccessibleWidget>
@@ -1128,6 +1130,33 @@ void MiniPlayer::mouseMoveEvent( QMouseEvent *e )
 {
     if( e->buttons() & Qt::LeftButton )
         move( e->globalPos() - dragOffset );
+}
+
+/* the picture's video window is disabled here (VideoWidget::place), so its
+ * mouse comes to this window: do what the video output does with it on the
+ * main window (src/video_output/event.h) */
+void MiniPlayer::contextMenuEvent( QContextMenuEvent *e )
+{
+    THEDP->setPopupMenu();
+    e->accept();
+}
+
+void MiniPlayer::mouseDoubleClickEvent( QMouseEvent *e )
+{
+    if( e->button() != Qt::LeftButton || !art->geometry().contains( e->pos() ) )
+        return;
+    vout_thread_t *p_vout = THEMIM->getVout();
+    if( p_vout )
+    {
+        var_ToggleBool( p_vout, "fullscreen" );
+        vlc_object_release( p_vout );
+    }
+}
+
+void MiniPlayer::wheelEvent( QWheelEvent *e )
+{
+    var_SetInteger( p_intf->obj.libvlc, "key-pressed", qtWheelEventToVLCKey( e ) );
+    e->accept();
 }
 
 void MiniPlayer::dragEnterEvent( QDragEnterEvent *e )
