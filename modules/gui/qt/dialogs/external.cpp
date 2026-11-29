@@ -28,6 +28,9 @@
 
 #include <assert.h>
 
+#include <vlc_input.h>
+#include <vlc_playlist.h>
+
 #include <QCheckBox>
 #include <QDialogButtonBox>
 #include <QLabel>
@@ -90,7 +93,33 @@ DialogHandler::displayErrorCb(void *p_data, const char *psz_title,
     const QString title = qfu(psz_title);
     const QString text = qfu(psz_text);
 
-    emit self->errorDisplayed(title, text);
+    /* Called on the thread that failed. Until a failed input is dead the
+     * playlist keeps its item as the current one, so it is known here,
+     * before any queued event can move the playlist on. A playing input's
+     * error (a snapshot, a codec) is not a failed open.
+     * shortcut: an error from outside any input while the playlist is
+     * stopped offers Retry of the last item; pass the failing object
+     * through vlc_dialog_cbs if such errors need telling apart. */
+    playlist_t *pl = pl_Get(self->p_intf);
+    int failedId = -1;
+    playlist_Lock(pl);
+    playlist_item_t *item = playlist_CurrentPlayingItem(pl);
+    input_thread_t *input = playlist_CurrentInputLocked(pl);
+    if (item != NULL)
+    {
+        failedId = item->i_id;
+        if (input != NULL && input_GetItem(input) == item->p_input)
+        {
+            const int state = var_GetInteger(input, "state");
+            if (state == PLAYING_S || state == PAUSE_S)
+                failedId = -1;
+        }
+    }
+    playlist_Unlock(pl);
+    if (input != NULL)
+        vlc_object_release(input);
+
+    emit self->errorDisplayed(title, text, failedId);
 }
 
 
@@ -176,9 +205,10 @@ void DialogHandler::updateProgress(vlc_dialog_id *p_id, float f_value,
         p_wrapper->updateProgress(f_value, text);
 }
 
-void DialogHandler::displayError(const QString &title, const QString &text)
+void DialogHandler::displayError(const QString &title, const QString &text,
+                                 int failedId)
 {
-    ErrorsDialog::getInstance (p_intf)->addError(title, text, true);
+    ErrorsDialog::getInstance (p_intf)->addError(title, text, failedId);
 }
 
 void DialogHandler::displayLogin(vlc_dialog_id *p_id, const QString &title,

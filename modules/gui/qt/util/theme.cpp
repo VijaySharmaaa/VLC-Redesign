@@ -1275,8 +1275,9 @@ QStatusBar TimeLabel:hover { color: @tx@; background: @hoverFill@; }
 QStatusBar .ClickableQLabel { padding: 0 @statusPadX@px; }
 
 QLabel[role="hint"] { color: @mute@; }
-/* selectable hints (the error dialog's details) take focus */
-QLabel[role="hint"][keyFocus="true"]:focus { border: 1px solid @focusRing@; border-radius: @radiusSm@px; }
+/* read-only text without a box (the error dialog's details); the ring's
+   width stays reserved so the text does not move when it shows */
+QTextEdit[role="hint"] { background: transparent; color: @mute@; border: @ring@px solid transparent; }
 
 .QSlider::groove:horizontal { height: @track@px; background: @trackInk@; border-radius: @trackRadius@px; }
 .QSlider::groove:vertical { width: @track@px; background: @trackInk@; border-radius: @trackRadius@px; }

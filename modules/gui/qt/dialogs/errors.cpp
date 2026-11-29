@@ -27,34 +27,30 @@
 
 #include "dialogs/errors.hpp"
 #include "dialogs_provider.hpp"
-#include "input_manager.hpp"
 #include "util/redesign_icons.hpp"
 #include "util/theme.hpp"
 
 #include <QApplication>
 #include <QCheckBox>
-#include <QClipboard>
 #include <QDesktopWidget>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
-#include <QMenu>
 #include <QPushButton>
 #include <QRegularExpression>
-#include <QScrollArea>
+#include <QScrollBar>
 #include <QSignalBlocker>
-#include <QTextDocument>
+#include <QTextCursor>
+#include <QTextEdit>
 #include <QTimer>
+#include <QtMath>
 
-#include <vlc_input.h>
 #include <vlc_playlist.h>
 
 using namespace RedesignTokens;
 
-static const ushort ZeroWidthSpace = 0x200B;  /* a break mark in the MRL */
-
 ErrorsDialog::ErrorsDialog( intf_thread_t *_p_intf )
-             : QVLCDialog( (QWidget*)_p_intf->p_sys->p_mi, _p_intf ), failedItem( NULL )
+             : QVLCDialog( (QWidget*)_p_intf->p_sys->p_mi, _p_intf ), failedId( -1 )
 {
     setWindowTitle( qtr( "Errors" ) );
     setWindowRole( "vlc-errors" );
@@ -78,37 +74,18 @@ ErrorsDialog::ErrorsDialog( intf_thread_t *_p_intf )
     title->setTextFormat( Qt::PlainText );  /* any module's text: no markup */
     title->setTextInteractionFlags( Qt::TextSelectableByMouse );
 
-    body = new QLabel;
+    /* plain text, no box (QSS role "hint"): a read-only field, as stock's,
+     * so the keys scroll it once several errors pile up */
+    body = new QTextEdit;
+    body->setReadOnly( true );
     body->setFont( t->font( Theme::Body ) );
     body->setProperty( "role", "hint" );
-    body->setWordWrap( true );
-    body->setTextFormat( Qt::RichText );
-    body->setAlignment( Qt::AlignLeft | Qt::AlignTop );
-    /* selectable text, not a field: no caret, no focus ring, no Tab stop */
-    body->setTextInteractionFlags( Qt::TextSelectableByMouse );
-    body->setFocusPolicy( Qt::NoFocus );
-    /* the label's own menu would copy the MRL's break marks (updateBody) */
-    body->setContextMenuPolicy( Qt::CustomContextMenu );
-    connect( body, &QWidget::customContextMenuRequested, this, [this]( const QPoint &pos ) {
-        QMenu menu;
-        QAction *copy = menu.addAction( qtr( "&Copy" ), [this] {
-            QApplication::clipboard()->setText( body->selectedText().remove( QChar( ZeroWidthSpace ) ) );
-        } );
-        copy->setEnabled( body->hasSelectedText() );
-        menu.addAction( qtr( "Select All" ), [this] {
-            QTextDocument doc;
-            doc.setHtml( body->text() );
-            body->setSelection( 0, doc.characterCount() - 1 );
-        } );
-        menu.exec( body->mapToGlobal( pos ) );
-    } );
-    /* plain text, no box: it scrolls only once several errors pile up */
-    scroll = new QScrollArea;
-    scroll->setFrameShape( QFrame::NoFrame );
-    scroll->setWidgetResizable( true );
-    scroll->setHorizontalScrollBarPolicy( Qt::ScrollBarAlwaysOff );
-    scroll->setWidget( body );
-    scroll->setFocusPolicy( Qt::NoFocus );
+    body->setAccessibleName( qtr( "Error details" ) );
+    body->setFrameShape( QFrame::NoFrame );
+    body->setHorizontalScrollBarPolicy( Qt::ScrollBarAlwaysOff );
+    /* an MRL (a %-encoded long name) can be one word wider than the dialog */
+    body->setWordWrapMode( QTextOption::WrapAtWordBoundaryOrAnywhere );
+    body->document()->setDocumentMargin( 0 );
 
     /* after Clear: the list says it is empty, centred where it was */
     empty = new QLabel( qtr( "No errors" ) );
@@ -149,13 +126,14 @@ ErrorsDialog::ErrorsDialog( intf_thread_t *_p_intf )
 
     layout->addWidget( icon, 0, 0, 2, 1, Qt::AlignTop );
     layout->addWidget( title, 0, 1 );
-    layout->addWidget( scroll, 1, 1 );
+    layout->addWidget( body, 1, 1 );
     layout->addWidget( empty, 0, 0, 2, 2 );
     layout->addWidget( stopShowing, 2, 1 );
     layout->addLayout( foot, 3, 0, 1, 2 );
     layout->setColumnStretch( 1, 1 );
     layout->setRowStretch( 1, 1 );
 
+    setTabOrder( body, stopShowing );
     setTabOrder( stopShowing, logButton );
     setTabOrder( logButton, clearButton );
     setTabOrder( clearButton, closeButton );
@@ -169,44 +147,31 @@ ErrorsDialog::ErrorsDialog( intf_thread_t *_p_intf )
     connect( stopShowing, &QCheckBox::toggled, this, &ErrorsDialog::dontShow );
     /* the glyph and the MRL colour follow the theme and the screen scale */
     connect( t, &Theme::changed, this, &ErrorsDialog::applyTheme );
-    /* shown, a burst of errors (a playlist of dead files) is laid out once */
+    /* shown, a burst of errors (a playlist of dead files) is fitted once */
     fitTimer = new QTimer( this );
     fitTimer->setSingleShot( true );
     fitTimer->setInterval( 0 );
-    connect( fitTimer, &QTimer::timeout, this, &ErrorsDialog::updateBody );
+    connect( fitTimer, &QTimer::timeout, this, &ErrorsDialog::fitHeight );
     applyTheme();
 }
 
 ErrorsDialog::~ErrorsDialog()
 {
-    if( failedItem )
-        input_item_Release( failedItem );
 }
 
-void ErrorsDialog::setFailedItem( input_item_t *item )
+void ErrorsDialog::setFailedItem( int id )
 {
-    if( item )
-        input_item_Hold( item );
-    if( failedItem )
-        input_item_Release( failedItem );
-    failedItem = item;
-    retryButton->setVisible( item != NULL );
+    failedId = id;
+    retryButton->setVisible( id >= 0 );
 }
 
-/* fromCore: from vlc_dialog_display_error, which any module may call */
-void ErrorsDialog::addError( const QString& title, const QString& text, bool fromCore )
+/* failedId: the playlist item whose open failed (DialogHandler), or -1 */
+void ErrorsDialog::addError( const QString& title, const QString& text, int failedId )
 {
-    /* Retry only for a failed open. The error is queued ahead of the next
-     * item's "input-current", so the input here is the one that failed; a
-     * snapshot or record error comes from a playing input instead, and
-     * leaves the Retry of an earlier failed open alone. */
-    input_thread_t *input = fromCore ? THEMIM->getInput() : NULL;
-    if( input )
-    {
-        const int64_t state = var_GetInteger( input, "state" );
-        if( state != PLAYING_S && state != PAUSE_S )
-            setFailedItem( input_GetItem( input ) );
-    }
+    /* another error (a snapshot, a record) leaves the Retry of an earlier
+     * failed open alone while it is shown; once dismissed it is gone */
+    if( failedId >= 0 || !isVisible() )
+        setFailedItem( failedId );
     add( title, text );
 }
 
@@ -215,24 +180,50 @@ void ErrorsDialog::add( const QString& title, const QString& text )
     showEmpty( false );
     this->title->setText( title );
     /* a bounded list: a playlist of dead streams fails once per item */
-    if( entries.count() >= MaxEntries )
+    const bool full = entries.count() >= MaxEntries;
+    if( full )
         entries.removeFirst();
     entries.append( qMakePair( title, text ) );
-    /* hidden, nothing is laid out: the text is built when it opens */
-    if ( var_InheritBool( p_intf, "qt-error-dialogs" ) )
+    const bool shows = var_InheritBool( p_intf, "qt-error-dialogs" );
+    if( shows )
     {
         /* errors show: the box may still say hidden from before a Reset */
         QSignalBlocker blocker( stopShowing );
         stopShowing->setChecked( false );
-        if( !isVisible() )
+    }
+    if( isVisible() )
+    {
+        /* shown, even after "Hide future errors": only the new one is laid out */
+        QTextCursor c( body->document() );
+        if( full )
         {
-            /* built before show: the dialog opens centred at its fitted height */
-            updateBody();
-            /* on open: the keys on Retry when it is offered, else on Close */
-            ( retryButton->isHidden() ? closeButton : retryButton )->setFocus();
+            c.movePosition( QTextCursor::End );
+            c.movePosition( QTextCursor::StartOfBlock, QTextCursor::KeepAnchor );
+            c.removeSelectedText();
+            c.deletePreviousChar();  /* the oldest block's separator */
         }
-        else if( !fitTimer->isActive() )
+        if( entries.count() > 1 )
+        {
+            /* the previous latest error names its title, under the new one */
+            QTextCharFormat bold;
+            bold.setFontWeight( QFont::Bold );
+            c.movePosition( QTextCursor::Start );
+            c.insertText( entries[entries.count() - 2].first + QChar( QChar::LineSeparator ), bold );
+            c.movePosition( QTextCursor::Start );
+            c.insertBlock( spacedBlock() );
+            c.movePosition( QTextCursor::Start );
+        }
+        writeEntry( c, entries.count() - 1, false );
+        if( !fitTimer->isActive() )
             fitTimer->start();
+    }
+    /* hidden, nothing is laid out: the text is built when it opens */
+    else if( shows )
+    {
+        /* built before show: the dialog opens centred at its fitted height */
+        updateBody();
+        /* on open: the keys on Retry when it is offered, else on Close */
+        ( retryButton->isHidden() ? closeButton : retryButton )->setFocus();
         show();
     }
 }
@@ -247,56 +238,61 @@ void ErrorsDialog::applyTheme()
         updateBody();
 }
 
-void ErrorsDialog::updateBody()
+/* a blank line above every error but the latest, as a paragraph gap */
+QTextBlockFormat ErrorsDialog::spacedBlock() const
+{
+    QTextBlockFormat format;
+    format.setTopMargin( body->fontMetrics().lineSpacing() );
+    return format;
+}
+
+/* entries[i] at the cursor; the latest error's title is the heading, older
+ * ones name theirs in bold */
+void ErrorsDialog::writeEntry( QTextCursor &c, int i, bool withTitle )
 {
     /* shortcut: the MRL is found as a quoted word, as the core's "unable
      * to open the MRL '%s'" puts it; mark it up if other messages need it */
     static const QRegularExpression quoted( QStringLiteral( "'(\\S+)'" ) );
-    fitTimer->stop();  /* built now: a queued fit would redo it */
     Theme *t = Theme::instance();
-    const QString mono = QString( "<span style=\"font-family:'%1'; color:%2\">" )
-                             .arg( t->font( Theme::Mono ).family(),
-                                   t->color( Theme::Text ).name() );
-    QStringList html, plain;
-    for( int i = 0; i < entries.count(); i++ )
+    const QTextCharFormat plain;
+    QTextCharFormat bold, mono;
+    bold.setFontWeight( QFont::Bold );
+    mono.setFontFamily( t->font( Theme::Mono ).family() );
+    mono.setForeground( t->color( Theme::Text ) );
+    /* the text's own line breaks stay inside its block */
+    const QString text = QString( entries[i].second )
+                             .replace( QLatin1Char( '\n' ), QChar( QChar::LineSeparator ) );
+    if( withTitle )
+        c.insertText( entries[i].first + QChar( QChar::LineSeparator ), bold );
+    int done = 0;
+    QRegularExpressionMatchIterator it = quoted.globalMatch( text );
+    while( it.hasNext() )
     {
-        const QString &text = entries[i].second;
-        QString part;
-        int done = 0;
-        QRegularExpressionMatchIterator it = quoted.globalMatch( text );
-        while( it.hasNext() )
-        {
-            const QRegularExpressionMatch match = it.next();
-            /* the label wraps at words only, and an MRL (a %-encoded long
-             * name) can be one word wider than the dialog: it may break
-             * after any character, at an invisible zero-width space */
-            QString mrl;
-            foreach( const QChar c, match.captured( 1 ) )
-            {
-                mrl += c;
-                if( !c.isHighSurrogate() )
-                    mrl += QChar( ZeroWidthSpace );
-            }
-            part += text.mid( done, match.capturedStart() - done ).toHtmlEscaped()
-                  + mono + mrl.toHtmlEscaped() + QLatin1String( "</span>" );
-            done = match.capturedEnd();
-        }
-        part += text.mid( done ).toHtmlEscaped();
-        part.replace( QLatin1Char( '\n' ), QLatin1String( "<br>" ) );
-        /* the latest error's title is the heading; older ones name theirs */
-        if( i < entries.count() - 1 )
-        {
-            part = QString( "<b>%1</b><br>%2" ).arg( entries[i].first.toHtmlEscaped(), part );
-            plain.prepend( entries[i].first + QLatin1Char( '\n' ) + text );
-        }
-        else
-            plain.prepend( text );
-        html.prepend( part );
+        const QRegularExpressionMatch match = it.next();
+        c.insertText( text.mid( done, match.capturedStart( 1 ) - done ), plain );
+        c.insertText( match.captured( 1 ), mono );
+        done = match.capturedEnd( 1 );
     }
-    body->setText( html.join( QLatin1String( "<br><br>" ) ) );
-    /* screen readers get the text without the MRL's break marks */
-    body->setAccessibleName( plain.join( QLatin1String( "\n\n" ) ) );
+    c.insertText( text.mid( done ), plain );
+}
 
+void ErrorsDialog::updateBody()
+{
+    body->clear();
+    QTextCursor c( body->document() );
+    for( int i = entries.count() - 1; i >= 0; i-- )
+    {
+        if( i < entries.count() - 1 )
+            c.insertBlock( spacedBlock() );
+        writeEntry( c, i, i < entries.count() - 1 );
+    }
+    body->verticalScrollBar()->setValue( 0 );  /* the latest error on top */
+    fitHeight();
+}
+
+void ErrorsDialog::fitHeight()
+{
+    fitTimer->stop();  /* fitted now: a queued fit would redo it */
     /* as tall as the details (1.6.5), up to 60% of the screen; past that
      * they scroll; after Clear it keeps its size */
     if( entries.isEmpty() )
@@ -304,15 +300,19 @@ void ErrorsDialog::updateBody()
     ensurePolished();
     layout()->activate();  /* the title's new text may have changed its lines */
     const QRect work = QApplication::desktop()->availableGeometry( this );
-    const int rest = height() - scroll->height();
-    const int h = qMin( rest + body->heightForWidth( scroll->width() ), work.height() * 3 / 5 );
-    /* the scroll area's own minimum (its scroll bar's) is taller than a line */
-    scroll->setMinimumHeight( h - rest );
+    const int rest = height() - body->height();
+    /* hidden, the field has not laid its text out at its width yet */
+    QTextDocument *doc = body->document();
+    doc->setTextWidth( body->contentsRect().width() );
+    const int details = qCeil( doc->size().height() ) + 2 * body->frameWidth();
+    const int h = qMin( rest + details, work.height() * 3 / 5 );
+    /* the field's own minimum (its scroll bar's) is taller than a line */
+    body->setMinimumHeight( h - rest );
     layout()->activate();  /* else resize() clamps to the old minimum */
     resize( width(), h );
-    /* the fit is where it opens, not a floor: past the scroll area's own
+    /* the fit is where it opens, not a floor: past the field's own
      * minimum the user can make it shorter and the details scroll */
-    scroll->setMinimumHeight( qMin( h - rest, scroll->minimumSizeHint().height() ) );
+    body->setMinimumHeight( qMin( h - rest, body->minimumSizeHint().height() ) );
     /* grown while shown: keep the bottom edge on the screen */
     const QRect frame = frameGeometry();
     if( isVisible() && frame.bottom() > work.bottom() )
@@ -329,7 +329,7 @@ void ErrorsDialog::clear()
     entries.clear();
     body->clear();
     title->clear();
-    setFailedItem( NULL );
+    setFailedItem( -1 );
     showEmpty( true );
     closeButton->setFocus();  /* Clear, disabled now, had it */
 }
@@ -339,17 +339,17 @@ void ErrorsDialog::showEmpty( bool b )
     empty->setVisible( b );
     icon->setVisible( !b );
     title->setVisible( !b );
-    scroll->setVisible( !b );
+    body->setVisible( !b );
     clearButton->setEnabled( !b );
 }
 
 /* P5-3: open the media that failed again, while it is in the playlist */
 void ErrorsDialog::retry()
 {
-    if( failedItem )
+    if( failedId >= 0 )
     {
         vlc_playlist_locker pl_lock( THEPL );
-        playlist_item_t *item = playlist_ItemGetByInput( THEPL, failedItem );
+        playlist_item_t *item = playlist_ItemGetById( THEPL, failedId );
         if( item )
             playlist_ViewPlay( THEPL, NULL, item );
     }

@@ -33,7 +33,9 @@
 class QCheckBox;
 class QPushButton;
 class QLabel;
-class QScrollArea;
+class QTextBlockFormat;
+class QTextCursor;
+class QTextEdit;
 class QTimer;
 
 class ErrorsDialog : public QVLCDialog, public Singleton<ErrorsDialog>
@@ -41,32 +43,34 @@ class ErrorsDialog : public QVLCDialog, public Singleton<ErrorsDialog>
     Q_OBJECT
 public:
 
-    void addError( const QString&, const QString&, bool fromCore = false );
+    void addError( const QString&, const QString&, int failedId = -1 );
 private:
     virtual ~ErrorsDialog();
     ErrorsDialog( intf_thread_t * );
     void add( const QString&, const QString& );
     void updateBody();
-    void setFailedItem( input_item_t * );
+    void writeEntry( QTextCursor &, int, bool );
+    QTextBlockFormat spacedBlock() const;
+    void setFailedItem( int );
     void showEmpty( bool );
 
     QLabel *icon;
     QLabel *title;
-    QLabel *body;
+    QTextEdit *body;
     QLabel *empty;
-    QScrollArea *scroll;
     QPushButton *retryButton, *closeButton, *clearButton;
     QCheckBox *stopShowing;
-    QTimer *fitTimer; /* a queued updateBody while shown */
+    QTimer *fitTimer; /* a queued fitHeight while shown */
     enum { MaxEntries = 50 }; /* the newest errors kept */
     QList<QPair<QString, QString> > entries; /* title, text */
-    input_item_t *failedItem; /* held: the item whose open failed */
+    int failedId; /* the playlist item whose open failed, or -1 */
 private slots:
     void close();
     void clear();
     void retry();
     void dontShow();
     void applyTheme();
+    void fitHeight();
 
     friend class    Singleton<ErrorsDialog>;
 };
