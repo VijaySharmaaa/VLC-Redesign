@@ -1630,9 +1630,19 @@ bool Theme::eventFilter(QObject *o, QEvent *e)
         const QKeyEvent *k = static_cast<QKeyEvent *>(e);
         switch (k->key())
         {
-        case Qt::Key_Tab: case Qt::Key_Backtab:
         case Qt::Key_Left: case Qt::Key_Right: case Qt::Key_Up: case Qt::Key_Down:
         case Qt::Key_Home: case Qt::Key_End: case Qt::Key_PageUp: case Qt::Key_PageDown:
+            /* a key that moves inside the focused control (the next tab,
+             * row or slider step) brings no FocusIn: it gives back the ring
+             * a click there hid */
+            if (e->type() == QEvent::KeyPress && o == QApplication::focusWidget()
+             && !o->property(keyFocusProperty).toBool())
+            {
+                setStyleProperty(static_cast<QWidget *>(o), keyFocusProperty, true);
+                static_cast<QWidget *>(o)->update();
+            }
+            /* fall through */
+        case Qt::Key_Tab: case Qt::Key_Backtab:
         case Qt::Key_Return: case Qt::Key_Enter:
             keyboardInput = true; break;
         case Qt::Key_Control: case Qt::Key_Alt: case Qt::Key_Shift: case Qt::Key_Meta:
