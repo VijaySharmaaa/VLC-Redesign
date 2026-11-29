@@ -181,6 +181,7 @@ NetworkPage::NetworkPage( intf_thread_t *_p_intf, QWidget *parent )
     filter = new LibraryFilter( this );
     list = new CardView( new CardDelegate( CardDelegate::Row, filter, this ), NULL, body );
     list->setModel( filter );
+    list->setAccessibleName( title );   /* as the Videos and Music lists */
     body->addWidget( list );
     notice = new LibraryNotice( body );
     body->addWidget( notice );

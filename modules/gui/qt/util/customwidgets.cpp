@@ -749,8 +749,11 @@ namespace
  * read wrong. A list numbers its children over all the model's columns
  * while QListView's focus and selection events number rows, so those events
  * named another cell, which Windows dropped. And no item view has a focus
- * child, so Windows took the view, not its current row, as focused. */
-class AccessibleFix : public QAccessibleObject
+ * child, so Windows took the view, not its current row, as focused. And Qt
+ * rebuilds its whole cell cache for every inserted row: once a client had
+ * walked a list, a listing arriving row by row (Icecast, 13,000) held the
+ * GUI thread for over half a minute. Rows appended renumber no cell. */
+class AccessibleFix : public QAccessibleObject, public QAccessibleTableInterface
 {
 public:
     AccessibleFix( QObject *o, QAccessibleInterface *_qt )
@@ -832,10 +835,47 @@ public:
     QRect rect() const Q_DECL_OVERRIDE { return qt->rect(); }
     QAccessible::Role role() const Q_DECL_OVERRIDE { return qt->role(); }
     QAccessible::State state() const Q_DECL_OVERRIDE { return qt->state(); }
-    /* Qt's table and action sides: model changes reach its cell cache */
-    void *interface_cast( QAccessible::InterfaceType t ) Q_DECL_OVERRIDE { return qt->interface_cast( t ); }
+    /* Qt's action side, and its table side through this one */
+    void *interface_cast( QAccessible::InterfaceType t ) Q_DECL_OVERRIDE
+    {
+        if( t == QAccessible::TableInterface && qt->tableInterface() )
+            return static_cast<QAccessibleTableInterface *>( this );
+        return qt->interface_cast( t );
+    }
+
+    /* the table side: Qt's */
+    QAccessibleInterface *caption() const Q_DECL_OVERRIDE { return table()->caption(); }
+    QAccessibleInterface *summary() const Q_DECL_OVERRIDE { return table()->summary(); }
+    QAccessibleInterface *cellAt( int r, int c ) const Q_DECL_OVERRIDE { return table()->cellAt( r, c ); }
+    int selectedCellCount() const Q_DECL_OVERRIDE { return table()->selectedCellCount(); }
+    QList<QAccessibleInterface *> selectedCells() const Q_DECL_OVERRIDE { return table()->selectedCells(); }
+    QString columnDescription( int c ) const Q_DECL_OVERRIDE { return table()->columnDescription( c ); }
+    QString rowDescription( int r ) const Q_DECL_OVERRIDE { return table()->rowDescription( r ); }
+    int selectedColumnCount() const Q_DECL_OVERRIDE { return table()->selectedColumnCount(); }
+    int selectedRowCount() const Q_DECL_OVERRIDE { return table()->selectedRowCount(); }
+    int columnCount() const Q_DECL_OVERRIDE { return table()->columnCount(); }
+    int rowCount() const Q_DECL_OVERRIDE { return table()->rowCount(); }
+    QList<int> selectedColumns() const Q_DECL_OVERRIDE { return table()->selectedColumns(); }
+    QList<int> selectedRows() const Q_DECL_OVERRIDE { return table()->selectedRows(); }
+    bool isColumnSelected( int c ) const Q_DECL_OVERRIDE { return table()->isColumnSelected( c ); }
+    bool isRowSelected( int r ) const Q_DECL_OVERRIDE { return table()->isRowSelected( r ); }
+    bool selectRow( int r ) Q_DECL_OVERRIDE { return table()->selectRow( r ); }
+    bool selectColumn( int c ) Q_DECL_OVERRIDE { return table()->selectColumn( c ); }
+    bool unselectRow( int r ) Q_DECL_OVERRIDE { return table()->unselectRow( r ); }
+    bool unselectColumn( int c ) Q_DECL_OVERRIDE { return table()->unselectColumn( c ); }
+    void modelChange( QAccessibleTableModelChangeEvent *e ) Q_DECL_OVERRIDE
+    {
+        /* a list's cells are its shown rows: rows appended after them
+         * leave every cached cell's number as it is */
+        const QListView *list = listView();
+        if( list && list->model() && e->modelChangeType() == QAccessibleTableModelChangeEvent::RowsInserted
+         && e->lastRow() >= list->model()->rowCount( list->rootIndex() ) - 1 )
+            return;
+        table()->modelChange( e );
+    }
 
 private:
+    QAccessibleTableInterface *table() const { return qt->tableInterface(); }
     QAbstractItemView *itemView() const { return qobject_cast<QAbstractItemView *>( object() ); }
     QListView *listView() const { return qobject_cast<QListView *>( object() ); }
     QAccessibleInterface *qt;
