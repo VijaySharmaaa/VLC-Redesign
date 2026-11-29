@@ -684,10 +684,14 @@ CardView::CardView( CardDelegate *_delegate, const int *_columns, QWidget *paren
     viewport()->setAttribute( Qt::WA_Hover );
     setVerticalScrollMode( QAbstractItemView::ScrollPerPixel );
     setHorizontalScrollBarPolicy( Qt::ScrollBarAlwaysOff );
-    /* lays out a 10,000-item folder in steps instead of in one go */
-    setLayoutMode( QListView::Batched );
     if( columns )
     {
+        /* lays out a 10,000-item folder in steps instead of in one go. Not
+         * the list: each inserted row clears the layout, and in batches the
+         * shown rows were not laid out again when it painted, so rows coming
+         * one per playlist event (a discovery's listing) showed as an empty
+         * list until they stopped; uniform rows lay out in one cheap pass */
+        setLayoutMode( QListView::Batched );
         setFlow( QListView::LeftToRight );
         setWrapping( true );
         setResizeMode( QListView::Adjust );
