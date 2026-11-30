@@ -29,13 +29,28 @@
 #endif
 
 #include "customwidgets.hpp"
+#include "util/theme.hpp"
 
 #include <QtMath>  // for wheel deadzone calculation
+#include <QAccessible>
+#include <QAccessibleObject>
+#include <QAbstractItemView>
+#include <QListView>
+#include <QTreeView>
 #include <QPainter>
 #include <QRect>
 #include <QKeyEvent>
 #include <QWheelEvent>
 #include <QApplication>
+#include <QKeySequence>
+#include <QHelpEvent>
+#include <QToolTip>
+#include <QStyle>
+#include <QLocale>
+#include <QFrame>
+#include <QBoxLayout>
+#include <QComboBox>
+#include <QLineEdit>
 #include <vlc_actions.h>
 
 #define SPINNER_SIZE 32
@@ -68,6 +83,11 @@ void QElidingLabel::paintEvent( QPaintEvent * )
     QPainter p( this );
     int space = frameWidth() + margin();
     QRect r = rect().adjusted( space, space, -space, -space );
+    /* centred on the capitals, not the line box (whose descender room put
+     * the text low beside an icon), as every other label (ThemeStyle) */
+    const Theme *t = Theme::instance();
+    if( t && ( alignment() & Qt::AlignVCenter ) )
+        r.translate( 0, -t->textNudge( font() ) );
     p.drawText( r, fontMetrics().elidedText( text(), elideMode, r.width() ), alignment() );
 }
 
@@ -321,6 +341,28 @@ int qtWheelEventToVLCKey( const QWheelEvent *e )
     return i_vlck;
 }
 
+QString timeString( int64_t secs )
+{
+    secs = qMax<int64_t>( 0, secs );
+    const int s = secs % 60, m = secs / 60 % 60;
+    const int64_t h = secs / 3600;
+    return h ? QString( "%1:%2:%3" ).arg( h ).arg( m, 2, 10, QChar( '0' ) ).arg( s, 2, 10, QChar( '0' ) )
+             : QString( "%1:%2" ).arg( m ).arg( s, 2, 10, QChar( '0' ) );
+}
+
+QString positionText( float pos, int64_t time, int length, const QString &pattern )
+{
+    if( pos < 0.f )
+        return QString();
+    const QString now = timeString( time / CLOCK_FREQ );
+    return length > 0 ? pattern.arg( now, timeString( length ) ) : now;
+}
+
+QString rateText( float rate )
+{
+    return QLocale().toString( rate, 'f', 2 ) + QChar( 0x00D7 );
+}
+
 QString VLCKeyToString( unsigned val, bool locale )
 {
     char *base = vlc_keycode2str (val, locale);
@@ -331,6 +373,98 @@ QString VLCKeyToString( unsigned val, bool locale )
 
     free( base );
     return r;
+}
+
+QString hotkeyText( intf_thread_t *p_intf, const char *id )
+{
+    if( !id || !*id )
+        return QString();
+    if( strncmp( id, "key-", 4 ) )
+    {
+        /* translated as the menu does (qtr( MENU_KEY_PLAYLIST )); a key
+         * name's own translation (French "Esc") does not parse: as is */
+        QKeySequence seq( qtr( id ) );
+        if( seq.isEmpty() || ( seq[0] & ~Qt::KeyboardModifierMask ) == Qt::Key_unknown )
+            seq = QKeySequence( QString::fromUtf8( id ) );
+        return seq.toString( QKeySequence::NativeText );
+    }
+    QString text;
+    char *psz = var_InheritString( p_intf, id );
+    if( psz )
+    {
+        char *tab = strchr( psz, '\t' );
+        if( tab )
+            *tab = '\0';
+        const uint_fast32_t key = vlc_str2keycode( psz );
+        if( key != KEY_UNSET )
+            text = VLCKeyToString( key, true );
+        free( psz );
+    }
+    /* "J", "Shift+R", as on the key */
+    const int plus = text.lastIndexOf( '+' );
+    if( text.length() - plus == 2 )
+        text[plus + 1] = text[plus + 1].toUpper();
+    return text;
+}
+
+QString withHotkey( intf_thread_t *p_intf, const QString &label, const char *id )
+{
+    const QString key = hotkeyText( p_intf, id );
+    return key.isEmpty() ? label : qtr( "%1 (%2)" ).arg( label, key );
+}
+
+namespace {
+class HotkeyFilter : public QObject
+{
+public:
+    HotkeyFilter( intf_thread_t *_p_intf, QWidget *w ) : QObject( w ), p_intf( _p_intf ) {}
+
+    bool eventFilter( QObject *obj, QEvent *e ) Q_DECL_OVERRIDE
+    {
+        QWidget *w = static_cast<QWidget *>( obj );
+        switch( e->type() )
+        {
+        case QEvent::Polish:
+        case QEvent::FocusIn:
+        case QEvent::Enter:
+        {
+            /* for screen readers, as the tooltip shows it; again on focus
+             * and hover, before it is read */
+            const QString key = hotkeyText( p_intf, id( w ).constData() );
+            if( w->accessibleDescription() != key )
+                w->setAccessibleDescription( key );
+            break;
+        }
+        case QEvent::ToolTip:
+            if( w->toolTip().isEmpty() )
+                break;
+            QToolTip::showText( static_cast<QHelpEvent *>( e )->globalPos(),
+                                withHotkey( p_intf, w->toolTip(), id( w ).constData() ), w );
+            return true;
+        default:
+            break;
+        }
+        return false;
+    }
+
+private:
+    static QByteArray id( const QWidget *w ) { return w->property( "hotkey" ).toByteArray(); }
+    intf_thread_t *p_intf;
+};
+}
+
+void watchHotkey( intf_thread_t *p_intf, QWidget *w )
+{
+    w->installEventFilter( new HotkeyFilter( p_intf, w ) );
+}
+
+void setStyleProperty( QWidget *w, const char *name, const QVariant &value )
+{
+    if( w->property( name ) == value )
+        return;
+    w->setProperty( name, value );
+    w->style()->unpolish( w );
+    w->style()->polish( w );
 }
 
 /* Animated Icon implementation */
@@ -529,4 +663,240 @@ void WheelToVLCConverter::wheelEvent( const QWheelEvent* e )
     {
         m_scrollAmount = p;
     }
+}
+
+QFrame *cardRow( QLabel *title, const QString &desc, const QList<QWidget *> &controls,
+                 const char *role, const QMargins &pad, int gap, int descGap,
+                 int controlGap )
+{
+    const Theme *t = Theme::instance();
+    QFrame *row = new QFrame;
+    row->setProperty( "role", role );
+    QHBoxLayout *layout = new QHBoxLayout( row );
+    layout->setContentsMargins( pad );
+    layout->setSpacing( gap );
+
+    QVBoxLayout *text = new QVBoxLayout;
+    text->setSpacing( descGap );
+    QFont font = t->font( Theme::Body );
+    font.setWeight( QFont::Medium );
+    title->setFont( font );
+    /* a long translation wraps: the narrow sheet does not scroll sideways */
+    title->setWordWrap( true );
+    /* a form's label may be right-aligned for its old grid column */
+    title->setAlignment( Qt::AlignLeading | Qt::AlignVCenter );
+    /* and its size policy (Maximum, to hug that column): the text takes the
+     * row's slack, so a field keeps its width at the row's end */
+    title->setSizePolicy( QSizePolicy::Preferred, title->sizePolicy().verticalPolicy() );
+    text->addWidget( title );
+    if( !desc.isEmpty() )
+    {
+        QLabel *hint = new QLabel( desc );
+        hint->setProperty( "role", "hint" );
+        hint->setFont( t->font( Theme::Meta ) );
+        hint->setWordWrap( true );
+        text->addWidget( hint );
+    }
+    layout->addLayout( text, 1 );
+
+    QHBoxLayout *right = new QHBoxLayout;
+    right->setSpacing( controlGap );
+    foreach( QWidget *control, controls )
+        right->addWidget( control );
+    layout->addLayout( right );
+    return row;
+}
+
+void nameFromLabels( QWidget *root )
+{
+    foreach( QLabel *label, root->findChildren<QLabel *>() )
+    {
+        QWidget *buddy = label->buddy();
+        if( buddy && buddy->accessibleName().isEmpty() )
+            buddy->setAccessibleName( label->text().remove( QLatin1Char( '&' ) )
+                                                   .remove( QLatin1Char( ':' ) ).trimmed() );
+    }
+    foreach( QComboBox *combo, root->findChildren<QComboBox *>() )
+        if( combo->lineEdit() && combo->lineEdit()->accessibleName().isEmpty() )
+            combo->lineEdit()->setAccessibleName( combo->accessibleName() );
+}
+
+/* A checkable group box disables each child while that child is still
+ * being constructed (QGroupBox::childEvent); with a screen reader or
+ * another UI Automation client on, the state event caches the child's
+ * accessible interface as a plain QWidget's (QAccessible::updateAccessibility),
+ * so its sliders, edits and buttons were no such things. Drop the
+ * interfaces: Qt makes them again, now from the finished widgets. */
+void dropEarlyAccessibles( QWidget *root )
+{
+    if( !QAccessible::isActive() )
+        return;
+    foreach( QWidget *w, root->findChildren<QWidget *>() )
+        if( QAccessibleInterface *iface = QAccessible::queryAccessibleInterface( w ) )
+            QAccessible::deleteAccessibleInterface( QAccessible::uniqueId( iface ) );
+}
+
+/* QtWidgets' own factory (qaccessiblewidgetfactory_p.h, not installed) */
+QAccessibleInterface *qAccessibleFactory( const QString &classname, QObject *object );
+
+namespace
+{
+
+/* Qt 5.6's interface for an item view, combo box or push button, with the
+ * fixes screen readers need. The Windows bridge appends a control's
+ * shortcut text to its name: the item views answer their name for every
+ * text, the combo box answers Down and a default button Enter, so each name
+ * read wrong. A list numbers its children over all the model's columns
+ * while QListView's focus and selection events number rows, so those events
+ * named another cell, which Windows dropped. And no item view has a focus
+ * child, so Windows took the view, not its current row, as focused. And Qt
+ * rebuilds its whole cell cache for every inserted row: once a client had
+ * walked a list, a listing arriving row by row (Icecast, 13,000) held the
+ * GUI thread for over half a minute. Rows appended renumber no cell. */
+class AccessibleFix : public QAccessibleObject, public QAccessibleTableInterface
+{
+public:
+    AccessibleFix( QObject *o, QAccessibleInterface *_qt )
+        : QAccessibleObject( o ), qt( _qt ) {}
+    /* Qt's interface: only its table or action side has a public destructor */
+    ~AccessibleFix()
+    {
+        if( QAccessibleTableInterface *table = qt->tableInterface() )
+            delete table;
+        else
+            delete qt->actionInterface();
+    }
+
+    QAccessibleInterface *focusChild() const Q_DECL_OVERRIDE
+    {
+        const QAbstractItemView *view = itemView();
+        if( !view )
+            return qt->focusChild();
+        if( !view->hasFocus() )
+            return NULL;
+        const QModelIndex current = view->currentIndex();
+        QAccessibleInterface *cell = NULL;
+        if( current.isValid() && !qobject_cast<const QTreeView *>( view ) )
+            cell = qt->tableInterface()->cellAt( current.row(), current.column() );
+        else if( current.isValid() )
+        {
+            /* a tree numbers its cells by shown row, which only it knows:
+             * ask for the cell where the current one is drawn */
+            const QRect r = view->visualRect( current ) & view->viewport()->rect();
+            if( !r.isEmpty() )
+            {
+                const QPoint at = view->viewport()->mapToGlobal( r.center() );
+                cell = qt->childAt( at.x(), at.y() );
+            }
+        }
+        return cell ? cell : const_cast<AccessibleFix *>( this );
+    }
+    QString text( QAccessible::Text t ) const Q_DECL_OVERRIDE
+    {
+        if( itemView() )
+            return t == QAccessible::Name || t == QAccessible::Description ? qt->text( t ) : QString();
+        if( t != QAccessible::Accelerator )
+            return qt->text( t );
+        /* a button's own mnemonic, not the Enter of the default button */
+        const QPushButton *button = qobject_cast<const QPushButton *>( object() );
+        return button ? QKeySequence::mnemonic( button->text() ).toString( QKeySequence::NativeText )
+                      : QString();
+    }
+    void setText( QAccessible::Text t, const QString &text ) Q_DECL_OVERRIDE { qt->setText( t, text ); }
+    QWindow *window() const Q_DECL_OVERRIDE { return qt->window(); }
+    QVector<QPair<QAccessibleInterface *, QAccessible::Relation> >
+        relations( QAccessible::Relation match ) const Q_DECL_OVERRIDE { return qt->relations( match ); }
+    QAccessibleInterface *childAt( int x, int y ) const Q_DECL_OVERRIDE { return qt->childAt( x, y ); }
+    QAccessibleInterface *parent() const Q_DECL_OVERRIDE { return qt->parent(); }
+    /* a list: one child per row, the shown column's cell */
+    QAccessibleInterface *child( int i ) const Q_DECL_OVERRIDE
+    {
+        const QListView *list = listView();
+        if( !list )
+            return qt->child( i );
+        if( i < 0 || i >= childCount() )
+            return NULL;
+        return qt->tableInterface()->cellAt( i, list->modelColumn() );
+    }
+    int childCount() const Q_DECL_OVERRIDE
+    {
+        const QListView *list = listView();
+        if( !list )
+            return qt->childCount();
+        return list->model() ? list->model()->rowCount( list->rootIndex() ) : 0;
+    }
+    int indexOfChild( const QAccessibleInterface *c ) const Q_DECL_OVERRIDE
+    {
+        if( !listView() )
+            return qt->indexOfChild( c );
+        QAccessibleInterface *child = const_cast<QAccessibleInterface *>( c );
+        return child && child->tableCellInterface() ? child->tableCellInterface()->rowIndex() : -1;
+    }
+    QRect rect() const Q_DECL_OVERRIDE { return qt->rect(); }
+    QAccessible::Role role() const Q_DECL_OVERRIDE { return qt->role(); }
+    QAccessible::State state() const Q_DECL_OVERRIDE { return qt->state(); }
+    /* Qt's action side, and its table side through this one */
+    void *interface_cast( QAccessible::InterfaceType t ) Q_DECL_OVERRIDE
+    {
+        if( t == QAccessible::TableInterface && qt->tableInterface() )
+            return static_cast<QAccessibleTableInterface *>( this );
+        return qt->interface_cast( t );
+    }
+
+    /* the table side: Qt's */
+    QAccessibleInterface *caption() const Q_DECL_OVERRIDE { return table()->caption(); }
+    QAccessibleInterface *summary() const Q_DECL_OVERRIDE { return table()->summary(); }
+    QAccessibleInterface *cellAt( int r, int c ) const Q_DECL_OVERRIDE { return table()->cellAt( r, c ); }
+    int selectedCellCount() const Q_DECL_OVERRIDE { return table()->selectedCellCount(); }
+    QList<QAccessibleInterface *> selectedCells() const Q_DECL_OVERRIDE { return table()->selectedCells(); }
+    QString columnDescription( int c ) const Q_DECL_OVERRIDE { return table()->columnDescription( c ); }
+    QString rowDescription( int r ) const Q_DECL_OVERRIDE { return table()->rowDescription( r ); }
+    int selectedColumnCount() const Q_DECL_OVERRIDE { return table()->selectedColumnCount(); }
+    int selectedRowCount() const Q_DECL_OVERRIDE { return table()->selectedRowCount(); }
+    int columnCount() const Q_DECL_OVERRIDE { return table()->columnCount(); }
+    int rowCount() const Q_DECL_OVERRIDE { return table()->rowCount(); }
+    QList<int> selectedColumns() const Q_DECL_OVERRIDE { return table()->selectedColumns(); }
+    QList<int> selectedRows() const Q_DECL_OVERRIDE { return table()->selectedRows(); }
+    bool isColumnSelected( int c ) const Q_DECL_OVERRIDE { return table()->isColumnSelected( c ); }
+    bool isRowSelected( int r ) const Q_DECL_OVERRIDE { return table()->isRowSelected( r ); }
+    bool selectRow( int r ) Q_DECL_OVERRIDE { return table()->selectRow( r ); }
+    bool selectColumn( int c ) Q_DECL_OVERRIDE { return table()->selectColumn( c ); }
+    bool unselectRow( int r ) Q_DECL_OVERRIDE { return table()->unselectRow( r ); }
+    bool unselectColumn( int c ) Q_DECL_OVERRIDE { return table()->unselectColumn( c ); }
+    void modelChange( QAccessibleTableModelChangeEvent *e ) Q_DECL_OVERRIDE
+    {
+        /* a list's cells are its shown rows: rows appended after them
+         * leave every cached cell's number as it is */
+        const QListView *list = listView();
+        if( list && list->model() && e->modelChangeType() == QAccessibleTableModelChangeEvent::RowsInserted
+         && e->lastRow() >= list->model()->rowCount( list->rootIndex() ) - 1 )
+            return;
+        table()->modelChange( e );
+    }
+
+private:
+    QAccessibleTableInterface *table() const { return qt->tableInterface(); }
+    QAbstractItemView *itemView() const { return qobject_cast<QAbstractItemView *>( object() ); }
+    QListView *listView() const { return qobject_cast<QListView *>( object() ); }
+    QAccessibleInterface *qt;
+};
+
+QAccessibleInterface *accessibleFixFactory( const QString &className, QObject *o )
+{
+    if( className != QLatin1String( "QListView" ) && className != QLatin1String( "QTreeView" )
+     && className != QLatin1String( "QTableView" ) && className != QLatin1String( "QComboBox" )
+     && className != QLatin1String( "QPushButton" ) )
+        return NULL;
+    /* Qt's built-in widget factory (static Qt): the interface to wrap */
+    QAccessibleInterface *qt = qAccessibleFactory( className, o );
+    if( !qt || !( qt->tableInterface() || qt->actionInterface() ) )
+        return qt;
+    return new AccessibleFix( o, qt );
+}
+
+}
+
+void installAccessibleFixes()
+{
+    QAccessible::installFactory( accessibleFixFactory );
 }

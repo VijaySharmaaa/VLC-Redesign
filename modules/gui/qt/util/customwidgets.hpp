@@ -38,6 +38,7 @@
 #include "animators.hpp"
 #include "qt.hpp"
 
+class QFrame;
 class QWidget;
 
 class QFramelessButton : public QPushButton
@@ -148,6 +149,44 @@ int qtKeyModifiersToVLC( const QInputEvent* e );
 int qtEventToVLCKey( const QKeyEvent *e );
 int qtWheelEventToVLCKey( const QWheelEvent *e );
 QString VLCKeyToString( unsigned val, bool );
+/* The text of a shortcut: a key-* hotkey's first binding, or a Qt key
+ * sequence such as a menu's "Ctrl+E" (MENU_KEY_*, translated as the menu
+ * does); empty when unbound or NULL. p_intf may be NULL for a sequence. */
+QString hotkeyText( intf_thread_t *, const char *id );
+/* "Label (key)" with hotkeyText(), the bare label when there is no key */
+QString withHotkey( intf_thread_t *, const QString &label, const char *id );
+/* Keeps the shortcut of w's "hotkey" property (an id as hotkeyText takes)
+ * current: added to its tooltip, which holds the bare label, when the
+ * tooltip shows, and its accessible description on focus and hover, so a
+ * rebound key shows without a restart */
+void watchHotkey( intf_thread_t *, QWidget *w );
+/* Sets a dynamic property that the stylesheet selects on and repolishes
+ * w, as selectors are only re-read on polish; nothing when unchanged */
+void setStyleProperty( QWidget *w, const char *name, const QVariant &value );
+/* "9:36" under an hour, "1:02:03" above: no leading zero (DESIGN_SPEC 3) */
+QString timeString( int64_t secs );
+/* The position as InputManager::positionUpdated gives it: pattern ("%1 of
+ * %2") with the time and the length, the time alone when the length is
+ * unknown, empty without a position */
+QString positionText( float pos, int64_t time, int length, const QString &pattern );
+/* The playback speed: "1.50×" */
+QString rateText( float rate );
+/* A row of a card (Preferences, the Synchronization tab): title in Medium
+ * Body over a wrapping Meta hint (none when desc is empty), the controls on
+ * the right, gap between them. The row's QSS role is role; item 0 of its
+ * layout is the text column. */
+QFrame *cardRow( QLabel *title, const QString &desc, const QList<QWidget *> &controls,
+                 const char *role, const QMargins &pad, int gap, int descGap,
+                 int controlGap );
+/* UI Automation reads neither a buddy label nor an editable combo box's
+ * name for its edit: under root, each label's buddy without a name gets
+ * the label's text, and each editable combo box's edit the box's name */
+void nameFromLabels( QWidget *root );
+/* Call once the widgets under root are built: see customwidgets.cpp */
+void dropEarlyAccessibles( QWidget *root );
+/* Screen reader fixes for Qt's item view, combo box and push button
+ * interfaces: once per application object, see customwidgets.cpp */
+void installAccessibleFixes();
 
 /**
  * @brief The WheelToVLCConverter class aggregates wheel events and

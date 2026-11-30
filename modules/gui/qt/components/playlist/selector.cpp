@@ -30,6 +30,7 @@
 #include "components/playlist/selector.hpp"
 #include "playlist_model.hpp"                /* plMimeData */
 #include "input_manager.hpp"                 /* MainInputManager, for podcast */
+#include "util/theme.hpp"
 
 #include <QApplication>
 #include <QInputDialog>
@@ -50,11 +51,10 @@
 void SelectorActionButton::paintEvent( QPaintEvent *event )
 {
     QPainter p( this );
-    QColor color = palette().color( QPalette::HighlightedText );
-    color.setAlpha( 80 );
+    const Theme *theme = Theme::instance();
     if( underMouse() )
-        p.fillRect( rect(), color );
-    p.setPen( color );
+        p.fillRect( rect(), theme->ink( RedesignTokens::InkAlpha::HoverFill ) );
+    p.setPen( theme->ink( RedesignTokens::InkAlpha::Divider ) );
     int frame = style()->pixelMetric( QStyle::PM_DefaultFrameWidth, 0, this );
     p.drawLine( rect().topLeft() + QPoint( 0, frame ),
                 rect().bottomLeft() - QPoint( 0, frame ) );
@@ -228,7 +228,14 @@ void PLSelector::createItems()
                               THEPL->p_playing );
     playlistItem->treeItem()->setData( 0, SPECIAL_ROLE, QVariant( IS_PL ) );
     playlistItem->treeItem()->setData( 0, Qt::DecorationRole, QIcon( ":/sidebar/playlist.svg" ) );
-    setCurrentItem( playlistItem->treeItem() );
+    {
+        /* Qt 5.6's QTreeView announces every current item as the screen
+         * reader's focus, even in this tree not shown yet (the drawer's
+         * first Ctrl+L builds it): the view reads the current item from the
+         * model when shown, and nothing listens before the constructor ends */
+        QSignalBlocker quiet( selectionModel() );
+        setCurrentItem( playlistItem->treeItem() );
+    }
 
     /* ML */
     if( THEPL->p_media_library )
@@ -358,12 +365,12 @@ void PLSelector::setSource( QTreeWidgetItem *item )
     if( i_type == SD_TYPE )
     {
         QString qs = item->data( 0, NAME_ROLE ).toString();
-        sd_loaded = playlist_IsServicesDiscoveryLoaded( THEPL, qtu( qs ) );
+        bool loadedNow;
+        if( !loadSD( THEPL, qtu( qs ), &loadedNow ) )
+            return;
+        sd_loaded = !loadedNow;
         if( !sd_loaded )
         {
-            if ( playlist_ServicesDiscoveryAdd( THEPL, qtu( qs ) ) != VLC_SUCCESS )
-                return ;
-
             services_discovery_descriptor_t test;
 
             if ( playlist_ServicesDiscoveryControl( THEPL, qtu( qs ),
@@ -385,14 +392,14 @@ void PLSelector::setSource( QTreeWidgetItem *item )
     if( i_type == SD_TYPE )
     {
         /* Find the right item for the SD */
-        /* FIXME: searching by name - what could possibly go wrong? */
-        pl_item = playlist_ChildSearchName( &(THEPL->root),
-            vlc_gettext(qtu(item->data(0, LONGNAME_ROLE).toString())) );
+        pl_item = sdNode( THEPL, qtu( item->data( 0, LONGNAME_ROLE ).toString() ) );
 
         /* Podcasts */
         if( item->data( 0, SPECIAL_ROLE ).toInt() == IS_PODCAST )
         {
-            if( pl_item && !sd_loaded )
+            /* not "loaded now": the library's Network page may have
+             * loaded it first; this list is built once either way */
+            if( pl_item && podcastsParentId == -1 )
             {
                 podcastsParentId = pl_item->i_id;
                 for( int i=0; i < pl_item->i_children; i++ )
@@ -416,6 +423,18 @@ void PLSelector::setSource( QTreeWidgetItem *item )
     }
 }
 
+bool PLSelector::loadSD( playlist_t *p_playlist, const char *name, bool *loadedNow )
+{
+    *loadedNow = !playlist_IsServicesDiscoveryLoaded( p_playlist, name );
+    return !*loadedNow || playlist_ServicesDiscoveryAdd( p_playlist, name ) == VLC_SUCCESS;
+}
+
+playlist_item_t *PLSelector::sdNode( playlist_t *p_playlist, const char *longname )
+{
+    /* FIXME: searching by name - what could possibly go wrong? */
+    return playlist_ChildSearchName( &p_playlist->root, vlc_gettext( longname ) );
+}
+
 PLSelItem * PLSelector::addItem (
     SelectorItemType type, const char* str, bool drop, bool bold,
     QTreeWidgetItem* parentItem )
@@ -427,16 +446,9 @@ PLSelItem * PLSelector::addItem (
 
 
   if ( bold ) {
-      auto updateStyle = [selItem]() {
-          selItem->setStyleSheet( "font-weight: bold;" );
-      };
-      updateStyle();
-//same as Qt::AA_UseStyleSheetPropagationInWidgetStyles
-#if !HAS_QT57
-      connect(qApp, &QApplication::paletteChanged, selItem, [updateStyle](){
-          updateStyle();
-      });
-#endif
+      QFont font = selItem->font();
+      font.setBold( true );
+      selItem->setFont( font );
   }
   setItemWidget( item, 0, selItem );
   item->setData( 0, TYPE_ROLE, (int)type );

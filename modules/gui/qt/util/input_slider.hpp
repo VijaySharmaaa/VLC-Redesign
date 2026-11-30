@@ -37,8 +37,6 @@
 #include <QPainter>
 #include <QTime>
 
-#define MSTRTIME_MAX_SIZE 22
-
 class QMouseEvent;
 class QWheelEvent;
 class QHideEvent;
@@ -53,7 +51,6 @@ class QSequentialAnimationGroup;
 class SeekSlider : public QSlider
 {
     Q_OBJECT
-    Q_PROPERTY(qreal handleOpacity READ handleOpacity WRITE setHandleOpacity)
     Q_PROPERTY(qreal loadingProperty READ loading WRITE setLoading)
 public:
     SeekSlider( intf_thread_t *p_intf, Qt::Orientation q, QWidget *_parent = 0,
@@ -80,9 +77,7 @@ protected:
     QSize sizeHint() const Q_DECL_OVERRIDE;
 
     void processReleasedButton();
-    qreal handleOpacity() const;
     qreal loading() const;
-    void setHandleOpacity( qreal opacity );
     void setLoading( qreal loading );
     int handleLength();
 
@@ -94,7 +89,6 @@ private:
     bool isSliding;        /* Whether we are currently sliding by user action */
     bool isJumping;              /* if we requested a jump to another chapter */
     int inputLength;                           /* InputLength that can change */
-    char psz_length[MSTRTIME_MAX_SIZE];               /* Used for the ToolTip */
     QTimer *seekLimitTimer;
     TimeTooltip *mTimeTooltip;
     float f_buffering;
@@ -102,24 +96,13 @@ private:
     SeekPoints* chapters;
     bool b_classic;
     bool b_seekable;
-    int mHandleLength;
+    bool b_refocus;        /* had the focus when it was disabled */
 
-    /* Colors & gradients */
-    QSize gradientsTargetSize;
-    QLinearGradient backgroundGradient;
-    QLinearGradient foregroundGradient;
-    QLinearGradient handleGradient;
-    QColor tickpointForeground;
-    QColor shadowDark;
-    QColor shadowLight;
     QCommonStyle *alternativeStyle;
 
-    /* Handle's animation */
-    qreal mHandleOpacity;
+    /* Loading animation */
     qreal mLoading;
-    QPropertyAnimation *animHandle;
     QSequentialAnimationGroup *animLoading;
-    QTimer *hideHandleTimer;
     QTimer *startAnimLoadingTimer;
 
     WheelToVLCConverter wheelEventConverter;
@@ -128,7 +111,6 @@ public slots:
     void setPosition( float, int64_t, int );
     void setSeekable( bool b ) { b_seekable = b ; }
     void updateBuffering( float );
-    void hideHandle();
 
 private slots:
     void startSeekTimer();
@@ -144,16 +126,18 @@ signals:
 /* Sound Slider inherited directly from QAbstractSlider */
 class QPaintEvent;
 
-#define SOUNDMAX  125 // % (+6dB)
-
 class SoundSlider : public QAbstractSlider
 {
     Q_OBJECT
 public:
-    SoundSlider(QWidget *_parent, float _i_step, char *psz_colors, int max = SOUNDMAX );
+    SoundSlider(QWidget *_parent, float _i_step, char *psz_colors, int max );
     void setMuted( bool ); /* Set Mute status */
+    /* the volume, also one past the maximum (a hotkey above a lowered
+     * qt-max-volume): the fill stops at the end, the label shows it all */
+    void setLevel( int );
 
 protected:
+    void sliderChange( SliderChange ) Q_DECL_OVERRIDE;
     void paintEvent( QPaintEvent *) Q_DECL_OVERRIDE;
     void wheelEvent( QWheelEvent *event ) Q_DECL_OVERRIDE;
     void mousePressEvent( QMouseEvent * ) Q_DECL_OVERRIDE;
@@ -168,20 +152,15 @@ private:
     int i_oldvalue; /* Store the old Value before changing */
     float f_step; /* How much do we increase each time we wheel */
     bool b_isMuted;
+    int i_level; /* the label's volume: value(), or the one setLevel() got */
 
-    QPixmap pixGradient; /* Gradient pix storage */
-    QPixmap pixGradient2; /* Muted Gradient pix storage */
-    QPixmap pixOutside; /* OutLine pix storage */
-    QPainter painter;
-    QColor background;
-    QColor foreground;
-    QFont textfont;
-    QRect textrect;
-    bool dark = false;
+    QStringList colorList; /* qt-slider-colours when customised, else empty */
 
     WheelToVLCConverter wheelEventConverter;
 
     void changeValue( int x ); /* Function to modify the value from pixel x() */
+    QRect trackRect() const; /* the 4 px track; the level text is on its right */
+    QBrush fillBrush() const; /* from the theme or qt-slider-colours */
 };
 
 #endif

@@ -46,7 +46,7 @@ public:
     void removeDialogId(vlc_dialog_id *p_id);
 
 signals:
-    void errorDisplayed(const QString &title, const QString &text);
+    void errorDisplayed(const QString &title, const QString &text, int failedId);
     void loginDisplayed(vlc_dialog_id *p_id, const QString &title,
                         const QString &text, const QString &defaultUsername,
                         bool b_ask_store);
@@ -61,7 +61,7 @@ signals:
     void progressUpdated(vlc_dialog_id *p_id, float f_value, const QString &text);
 
 private slots:
-    void displayError(const QString &title, const QString &text);
+    void displayError(const QString &title, const QString &text, int failedId);
     void displayLogin(vlc_dialog_id *p_id, const QString &title,
                       const QString &text, const QString &defaultUsername,
                       bool b_ask_store);

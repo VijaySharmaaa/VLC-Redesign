@@ -31,6 +31,7 @@
 #include "components/playlist/playlist_model.hpp"
 #include "input_manager.hpp"                            /* THEMIM */
 #include "util/qt_dirs.hpp"
+#include "util/theme.hpp"
 #include "recents.hpp"                                  /* Open:: */
 
 #include <vlc_intf_strings.h>                           /* I_DIR */
@@ -47,6 +48,8 @@
 /*************************************************************************
  * Playlist model implementation
  *************************************************************************/
+
+QString PLModel::mainSearchText;
 
 PLModel::PLModel( playlist_t *_p_playlist,  /* THEPL */
                   intf_thread_t *_p_intf,   /* main Qt p_intf */
@@ -262,6 +265,8 @@ void PLModel::dropMove( const PlMimeData * plMimeData, PLItem *target, int row )
 
     insertChildren( target, model_items, model_pos );
     free( pp_items );
+    if( isMain() )
+        emit mainEdited();
 }
 
 void PLModel::activateItem( const QModelIndex &index )
@@ -365,7 +370,7 @@ QVariant PLModel::data( const QModelIndex &index, const int role ) const
 
         case Qt::BackgroundRole:
             if( isCurrent( index ) )
-                return QVariant( QBrush( Qt::gray ) );
+                return QVariant( QBrush( Theme::instance()->color( Theme::AccentTint14 ) ) );
             break;
 
         case CURRENT_ITEM_ROLE:
@@ -661,12 +666,19 @@ void PLModel::processItemAppend( int i_pl_itemid, int i_pl_itemidparent )
         emit currentIndexChanged( index( newItem, 0 ) );
 
     if( latestSearch.isEmpty() ) return;
-    filter( latestSearch, index( rootItem, 0), false /*FIXME*/ );
+    /* the main playlist keeps only its own filter: not one made in a node
+     * the playlist window browsed into */
+    if( isMain() && latestSearch != mainSearchText ) return;
+    /* not filter(): the other models get their own append, and the search
+     * did not change. shortcut: each model re-runs the search per appended
+     * item; filter only the new item when long filtered loads are slow */
+    applyFilter( latestSearch, index( rootItem, 0), false /*FIXME*/ );
 }
 
 void PLModel::rebuild( playlist_item_t *p_root )
 {
     beginResetModel();
+    bool searched = false;
 
     {
         vlc_playlist_locker pl_lock ( THEPL );
@@ -674,6 +686,12 @@ void PLModel::rebuild( playlist_item_t *p_root )
         if( rootItem ) rootItem->clearChildren();
         if( p_root ) // Can be NULL
         {
+            /* the main playlist's items keep the filter */
+            if( p_root == p_playlist->p_playing )
+            {
+                searched = latestSearch != mainSearchText;
+                latestSearch = mainSearchText;
+            }
             if ( rootItem ) delete rootItem;
             rootItem = new PLItem( p_root );
         }
@@ -685,6 +703,8 @@ void PLModel::rebuild( playlist_item_t *p_root )
     /* And signal the view */
     endResetModel();
     if( p_root ) emit rootIndexChanged();
+    /* the search field shows the filter the items have */
+    if( searched ) emit searchChanged( mainSearchText );
 }
 
 void PLModel::takeItem( PLItem *item )
@@ -878,11 +898,27 @@ void PLModel::sortInternal( QModelIndex rootIndex, int mode, int type )
             endInsertRows( );
         }
     }
+    /* a node's order is not in the docked playlist's rows */
+    if( isMain() && item == rootItem )
+        emit mainEdited();
 }
 
 void PLModel::filter( const QString& search_text, const QModelIndex & idx, bool b_recursive )
 {
+    /* a node's filter (the playlist window browsed into it) leaves the
+     * other views alone: their rows stay the same */
+    if( applyFilter( search_text, idx, b_recursive ) )
+    {
+        emit mainEdited();
+        emit searchChanged( search_text );
+    }
+}
+
+/* returns whether it filtered the main playlist */
+bool PLModel::applyFilter( const QString& search_text, const QModelIndex & idx, bool b_recursive )
+{
     latestSearch = search_text;
+    bool main;
 
     /** \todo Fire the search with a small delay ? */
     {
@@ -891,6 +927,7 @@ void PLModel::filter( const QString& search_text, const QModelIndex & idx, bool 
         playlist_item_t *p_root = playlist_ItemGetById( p_playlist,
                                                         itemId( idx ) );
         assert( p_root );
+        main = p_root == p_playlist->p_playing;
         playlist_LiveSearchUpdate( p_playlist, p_root, qtu( search_text ),
                                    b_recursive );
         if( idx.isValid() )
@@ -904,12 +941,71 @@ void PLModel::filter( const QString& search_text, const QModelIndex & idx, bool 
             beginInsertRows( idx, 0, searchRoot->childCount() - 1 );
             updateChildren( searchRoot ); // The PL_LOCK is needed here
             endInsertRows();
-
-            return;
         }
     }
 
-    rebuild();
+    if( !idx.isValid() )
+        rebuild();
+    if( main )
+        mainSearchText = search_text;
+    return main;
+}
+
+bool PLModel::isMain() const
+{
+    /* p_playing is set once, when the playlist is created */
+    return rootItem->id() == p_playlist->p_playing->i_id;
+}
+
+void PLModel::followMain()
+{
+    if( !isMain() )
+        return;
+    const bool searched = latestSearch != mainSearchText;
+    latestSearch = mainSearchText;
+    /* rebuilt as a layout change, not a reset: the views' selection, tree
+     * expansion and current row follow their items by id (dropped when
+     * the filter hid them). shortcut: one tree search per persistent
+     * index (selection ranges, expanded nodes); index ids if it is slow */
+    emit layoutAboutToBeChanged();
+    const QModelIndexList before = persistentIndexList();
+    QVector<int> ids;
+    ids.reserve( before.count() );
+    foreach( const QModelIndex &index, before )
+        ids << itemId( index );
+    {
+        vlc_playlist_locker pl_lock( THEPL );
+        rootItem->clearChildren();
+        updateChildren( rootItem );
+    }
+    QModelIndexList after;
+    for( int i = 0; i < before.count(); i++ )
+        after << indexByPLID( ids.at( i ), before.at( i ).column() );
+    changePersistentIndexList( before, after );
+    emit layoutChanged();
+    /* the playlist window's view goes back into the node it showed */
+    emit rootIndexChanged();
+    if( searched )
+        emit searchChanged( mainSearchText );
+}
+
+bool PLModel::mainFiltered( const QString &text ) const
+{
+    return text == mainSearchText && text == latestSearch && isMain();
+}
+
+void PLModel::clearMainSearch()
+{
+    if( mainSearchText.isEmpty() )
+        return;
+    {
+        vlc_playlist_locker pl_lock( THEPL );
+        playlist_LiveSearchUpdate( p_playlist, p_playlist->p_playing, "", true );
+    }
+    mainSearchText.clear();
+    followMain();
+    emit mainEdited();
+    emit searchChanged( mainSearchText );
 }
 
 void PLModel::removeAll()
@@ -1083,6 +1179,8 @@ bool PLModel::isSupportedAction( actions action, const QModelIndex &index ) cons
     case ACTION_SAVE:
     case ACTION_INFO:
         return item;
+    case ACTION_COPYPATH:
+        return item && !item->getURI().isEmpty();
     case ACTION_REMOVE:
         return item && !item->readOnly();
     case ACTION_EXPLORE:

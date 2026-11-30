@@ -70,6 +70,12 @@ public:
     int currentViewIndex() const;
 
     static QMenu *viewSelectionMenu(StandardPLPanel *obj);
+    /* The model's context menu entries for index, shared with the docked
+     * playlist panel; runModelAction() carries out the one picked from
+     * them, for the selected rows. */
+    static void addModelActions( QMenu *, VLCModel *, const QModelIndex &index );
+    static void runModelAction( intf_thread_t *, QWidget *parent, VLCModel *, QAction *,
+                                const QModelIndexList &selection, const QModelIndex &index );
 
 protected:
     VLCModel *model;
@@ -94,12 +100,14 @@ private:
 
     int lastActivatedPLItemId;
     int currentRootIndexPLId;
+    int zoom;   /* points over the application's font, as saved */
 
     void createTreeView();
     void createIconView();
     void createListView();
     void createCoverView();
     void updateZoom( int i_zoom );
+    void applyZoom();
     virtual bool eventFilter ( QObject * watched, QEvent * event ) Q_DECL_OVERRIDE;
 
     /* Wait spinner */

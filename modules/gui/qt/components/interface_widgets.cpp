@@ -34,15 +34,21 @@
 #include "util/customwidgets.hpp"               // qtEventToVLCKey, QVLCStackedWidget
 
 #include "menus.hpp"             /* Popup menu on bgWidget */
+#include "util/theme.hpp"
+#include "components/deck_popover.hpp"
 
 #include <QDate>
+#include <QGridLayout>
 #include <QLabel>
+#include <QLocale>
+#include <QSlider>
+#include <QToolButton>
 #include <QPalette>
 #include <QAction>
-#include <QWidgetAction>
 #include <QPainter>
 #include <QTimer>
 #include <QUrl>
+#include <QWindow>
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 #include <QRandomGenerator>
 
@@ -61,7 +67,6 @@ static inline int qrand() {
 #endif
 
 #if defined(_WIN32)
-#include <QWindow>
 #include <qpa/qplatformnativeinterface.h>
 #endif
 
@@ -126,7 +131,7 @@ bool VideoWidget::request( struct vout_window_t *p_wnd )
     stable = new QWidget();
     stable->setContextMenuPolicy( Qt::PreventContextMenu );
     QPalette plt = palette();
-    plt.setColor( QPalette::Window, Qt::black );
+    plt.setColor( QPalette::Window, Theme::instance()->color( Theme::VideoSurface ) );
     stable->setPalette( plt );
     stable->setAutoFillBackground(true);
     /* Force the widget to be native so that it gets a winId() */
@@ -165,6 +170,7 @@ bool VideoWidget::request( struct vout_window_t *p_wnd )
     }
 
     enable_mouse_events = var_InheritBool(p_window, "mouse-events");
+    place();   /* into the host, if there is one by now */
     return true;
 }
 
@@ -186,7 +192,8 @@ QSize VideoWidget::physicalSize() const
     HWND hwnd;
     RECT rect;
 
-    QWindow *window = windowHandle();
+    /* the picture's own window: it may be in a host (setHost) */
+    QWindow *window = stable->windowHandle();
     hwnd = static_cast<HWND>(QGuiApplication::platformNativeInterface()->nativeResourceForWindow("handle", window));
 
     GetClientRect(hwnd, &rect);
@@ -391,13 +398,120 @@ void VideoWidget::release( bool forced )
     {
         if( forced )
             WindowOrphaned(p_window);
+        stable->hide();   /* in a host, its art shows again */
         layout->removeWidget( stable );
         stable->deleteLater();
         stable = NULL;
         p_window = NULL;
     }
+    follow();
 
     updateGeometry();
+}
+
+void VideoWidget::setHost( QWidget *h )
+{
+    if( h == host )
+        return;
+    host = h;
+    place();
+}
+
+/* The native window that shows the picture now */
+QWidget *VideoWidget::nativeVideo() const
+{
+    return stable && stable->parentWidget() != this ? stable : const_cast<VideoWidget *>( this );
+}
+
+void VideoWidget::place()
+{
+    if( stable )
+    {
+        QWidget *to = host ? host.data() : this;
+        if( stable->parentWidget() != to )
+        {
+            /* this widget is native already: the host and its parents stay
+             * plain widgets (Tab and screen readers, see main_interface) */
+            stable->setAttribute( Qt::WA_DontCreateNativeAncestors );
+            layout->removeWidget( stable );
+            stable->setParent( to );   /* the same HWND, as for the playlist */
+            if( to == this )
+                layout->addWidget( stable );
+            stable->show();
+        }
+        if( to != this )
+            fitHost();
+#ifdef _WIN32
+        /* in the mini player the picture is a stand-in: a disabled window
+         * passes its presses (and its vout's) to the window, to drag it,
+         * and its right-click to the window's menu (MiniPlayer), as the
+         * vout that shows one elsewhere does not get it */
+        const bool vout_mouse = to->window()->objectName() != "miniPlayer";
+        EnableWindow( reinterpret_cast<HWND>( stable->winId() ), vout_mouse );
+        stable->setContextMenuPolicy( vout_mouse ? Qt::PreventContextMenu
+                                                 : Qt::DefaultContextMenu );
+#endif
+        reportSize();
+    }
+    follow();
+}
+
+/* The whole host: what shows over the picture there is a window of its
+ * own (the mini player's Restore) */
+void VideoWidget::fitHost()
+{
+    stable->setGeometry( host->rect() );
+}
+
+/* Watches the native video window and the plain widgets between it and its
+ * native parent (a native parent moves its child windows itself) */
+void VideoWidget::follow()
+{
+    foreach( const QPointer<QWidget> &w, watched )
+        if( w )
+            w->removeEventFilter( this );
+    watched.clear();
+    QWidget *v = nativeVideo();
+    QWidget *np = v->nativeParentWidget();
+    for( QWidget *w = v; w && w != np && !w->isWindow(); w = w->parentWidget() )
+    {
+        w->installEventFilter( this );
+        watched << w;
+    }
+}
+
+bool VideoWidget::eventFilter( QObject *o, QEvent *e )
+{
+    switch( e->type() )
+    {
+    case QEvent::ParentChange:   /* Ctrl+L moves this widget into the playlist */
+        follow();
+        break;
+    case QEvent::Move:
+    {
+        /* Qt 5.6 moves a native window when its own widget moves or shows,
+         * not when a plain parent moves: after the mini player the window's
+         * content moved and the video stayed lower, over the deck. Move it
+         * by as much. Not from pos(): Qt copies the window's position (in
+         * native parent coordinates) into it, so placing from pos() fed
+         * each move into the next and the video ran off screen. */
+        QWidget *v = nativeVideo();
+        QWindow *win = v->windowHandle();
+        if( o != v && win && v->isVisible() )
+        {
+            const QMoveEvent *m = static_cast<QMoveEvent *>( e );
+            win->setGeometry( win->geometry().translated( m->pos() - m->oldPos() ) );
+        }
+        break;
+    }
+    case QEvent::Resize:
+        if( o == host && stable && stable->parentWidget() == host )
+            fitHost();
+        break;
+    default:
+        break;
+    }
+    return false;
 }
 
 /**********************************************************************
@@ -408,11 +522,12 @@ void VideoWidget::release( bool forced )
 BackgroundWidget::BackgroundWidget( intf_thread_t *_p_i )
     :QWidget( NULL ), p_intf( _p_i ), b_expandPixmap( false ), b_withart( true )
 {
-    /* A dark background */
+    /* The video surface: black in both themes */
     setAutoFillBackground( true );
     QPalette plt = palette();
-    plt.setColor( QPalette::Active, QPalette::Window , Qt::black );
-    plt.setColor( QPalette::Inactive, QPalette::Window , Qt::black );
+    const QColor surface = Theme::instance()->color( Theme::VideoSurface );
+    plt.setColor( QPalette::Active, QPalette::Window, surface );
+    plt.setColor( QPalette::Inactive, QPalette::Window, surface );
     setPalette( plt );
 
     /* Init the cone art */
@@ -471,7 +586,11 @@ void BackgroundWidget::titleUpdated( const QString& title )
 void BackgroundWidget::showEvent( QShowEvent * e )
 {
     Q_UNUSED( e );
-    if ( b_withart ) fadeAnimation->start();
+    /* reduced motion: the art is there at once (stock fade otherwise) */
+    if ( b_withart && Theme::instance()->duration( Theme::ViewChange ) )
+        fadeAnimation->start();
+    else
+        setProperty( "opacity", 1.0 );
 }
 
 void BackgroundWidget::paintEvent( QPaintEvent *e )
@@ -559,9 +678,15 @@ EasterEggBackgroundWidget::~EasterEggBackgroundWidget()
     delete flakes;
 }
 
+/* the snow is motion: none when Windows animations are off */
+static bool snows()
+{
+    return Theme::instance()->duration( Theme::ViewChange ) > 0;
+}
+
 void EasterEggBackgroundWidget::showEvent( QShowEvent *e )
 {
-    if ( b_enabled ) timer->start();
+    if ( b_enabled && snows() ) timer->start();
     BackgroundWidget::showEvent( e );
 }
 
@@ -581,12 +706,19 @@ void EasterEggBackgroundWidget::resizeEvent( QResizeEvent *e )
 void EasterEggBackgroundWidget::animate()
 {
     b_enabled = true;
-    if ( isVisible() ) timer->start();
+    if ( isVisible() && snows() ) timer->start();
 }
 
 void EasterEggBackgroundWidget::spawnFlakes()
 {
     if ( ! isVisible() ) return;
+    if ( ! snows() )    /* turned off meanwhile: the snow goes; a later show resumes */
+    {
+        timer->stop();
+        reset();
+        update();
+        return;
+    }
 
     double w = (double) width() / RAND_MAX;
 
@@ -653,51 +785,27 @@ void EasterEggBackgroundWidget::paintEvent( QPaintEvent *e )
 }
 
 SpeedLabel::SpeedLabel( intf_thread_t *_p_intf, QWidget *parent )
-           : QLabel( parent ), p_intf( _p_intf )
+           : QToolButton( parent ), p_intf( _p_intf )
 {
-    tooltipStringPattern = qtr( "Current playback speed: %1\nClick to adjust" );
-
-    /* Create the Speed Control Widget */
-    speedControl = new SpeedControlWidget( p_intf, this );
-    speedControlMenu = new QMenu( this );
-
-    widgetAction = new QWidgetAction( speedControl );
-    widgetAction->setDefaultWidget( speedControl );
-    speedControlMenu->addAction( widgetAction );
-
-    /* Change the SpeedRate in the Label */
+    setProperty( "role", "speed" );
+    setAccessibleName( qtr( "Playback speed" ) );
     connect( THEMIM->getIM(), &InputManager::rateChanged, this, &SpeedLabel::setRate );
-
-    connect( THEMIM, &MainInputManager::inputChanged, speedControl, &SpeedControlWidget::activateOnState, Qt::DirectConnection );
-
-    setContentsMargins(4, 0, 4, 0);
-    setRate( var_InheritFloat( THEPL, "rate" ) );
+    connect( this, &QToolButton::clicked, this, [this]() { showSpeedPopover( p_intf, this ); } );
+    setRate( currentRate( p_intf ) );
 }
 
-SpeedLabel::~SpeedLabel()
+float currentRate( intf_thread_t *p_intf )
 {
-    widgetAction->setParent( this );
-    delete speedControlMenu;
-}
-
-/****************************************************************************
- * Small right-click menu for rate control
- ****************************************************************************/
-
-void SpeedLabel::showSpeedMenu( QPoint pos )
-{
-    speedControlMenu->exec( QCursor::pos() - pos
-                            + QPoint( -70 + width()/2, height() ) );
+    input_thread_t *p_input = THEMIM->getInput();
+    return p_input ? var_GetFloat( p_input, "rate" ) : var_InheritFloat( THEPL, "rate" );
 }
 
 void SpeedLabel::setRate( float rate )
 {
-    QString str;
-    str.setNum( rate, 'f', 2 );
-    str.append( "x" );
+    const QString str = rateText( rate );
     setText( str );
-    setToolTip( tooltipStringPattern.arg( str ) );
-    speedControl->updateControls( rate );
+    setToolTip( qtr( "Current playback speed: %1\nClick to adjust" ).arg( str ) );
+    setStyleProperty( this, "on", qAbs( rate - 1.f ) > .001f );
 }
 
 /**********************************************************************
@@ -706,16 +814,12 @@ void SpeedLabel::setRate( float rate )
 SpeedControlWidget::SpeedControlWidget( intf_thread_t *_p_i, QWidget *_parent )
                     : QFrame( _parent ), p_intf( _p_i )
 {
-    QSizePolicy sizePolicy( QSizePolicy::Fixed, QSizePolicy::Maximum );
-    sizePolicy.setHorizontalStretch( 0 );
-    sizePolicy.setVerticalStretch( 0 );
-
+    const Theme *t = Theme::instance();
     speedSlider = new QSlider( this );
-    speedSlider->setSizePolicy( sizePolicy );
-    speedSlider->setMinimumSize( QSize( 140, 20 ) );
     speedSlider->setOrientation( Qt::Horizontal );
-    speedSlider->setTickPosition( QSlider::TicksBelow );
+    speedSlider->setAccessibleName( qtr( "Playback speed" ) );
 
+    /* 2^(value/17): 0.25 to 4, finer than the presets */
     speedSlider->setRange( -34, 34 );
     speedSlider->setSingleStep( 1 );
     speedSlider->setPageStep( 1 );
@@ -723,45 +827,55 @@ SpeedControlWidget::SpeedControlWidget( intf_thread_t *_p_i, QWidget *_parent )
 
     connect( speedSlider, &QSlider::valueChanged, this, &SpeedControlWidget::updateRate );
 
-    QToolButton *normalSpeedButton = new QToolButton( this );
-    normalSpeedButton->setMaximumSize( QSize( 26, 16 ) );
-    normalSpeedButton->setAutoRaise( true );
-    normalSpeedButton->setText( "1x" );
-    normalSpeedButton->setToolTip( qtr( "Revert to normal play speed" ) );
+    const QSize button( t->metric( Theme::IconButton ), t->metric( Theme::IconButton ) );
+    const QSize glyph( t->metric( Theme::IconGlyph ), t->metric( Theme::IconGlyph ) );
 
+    QToolButton *normalSpeedButton = new QToolButton( this );
+    normalSpeedButton->setProperty( "role", "speed" );
+    normalSpeedButton->setFixedHeight( button.height() );
+    normalSpeedButton->setText( QString( "1" ) + QChar( 0x00D7 ) );
+    normalSpeedButton->setToolTip( qtr( "Revert to normal play speed" ) );
+    normalSpeedButton->setAccessibleName( qtr( "Revert to normal play speed" ) );
     connect( normalSpeedButton, &QToolButton::clicked, this, &SpeedControlWidget::resetRate );
 
+    /* slower and faster step through the rates VLC knows, beyond 0.25-4 */
     QToolButton *slowerButton = new QToolButton( this );
-    slowerButton->setMaximumSize( QSize( 26, 16 ) );
-    slowerButton->setAutoRaise( true );
-    slowerButton->setToolTip( tooltipL[SLOWER_BUTTON] );
-    slowerButton->setIcon( QIcon( iconL[SLOWER_BUTTON] ) );
+    slowerButton->setProperty( "role", "deck" );
+    slowerButton->setFixedSize( button );
+    slowerButton->setIconSize( glyph );
+    slowerButton->setToolTip( qtr( tooltipL[SLOWER_BUTTON] ) );
+    slowerButton->setAccessibleName( qtr( nameL[SLOWER_BUTTON] ) );
+    slowerButton->setIcon( deckIcon( deckIconL[SLOWER_BUTTON] ) );
     connect( slowerButton, &QToolButton::clicked, THEMIM->getIM(), &InputManager::slower );
 
     QToolButton *fasterButton = new QToolButton( this );
-    fasterButton->setMaximumSize( QSize( 26, 16 ) );
-    fasterButton->setAutoRaise( true );
-    fasterButton->setToolTip( tooltipL[FASTER_BUTTON] );
-    fasterButton->setIcon( QIcon( iconL[FASTER_BUTTON] ) );
+    fasterButton->setProperty( "role", "deck" );
+    fasterButton->setFixedSize( button );
+    fasterButton->setIconSize( glyph );
+    fasterButton->setToolTip( qtr( tooltipL[FASTER_BUTTON] ) );
+    fasterButton->setAccessibleName( qtr( nameL[FASTER_BUTTON] ) );
+    fasterButton->setIcon( deckIcon( deckIconL[FASTER_BUTTON] ) );
     connect( fasterButton, &QToolButton::clicked, THEMIM->getIM(), &InputManager::faster );
 
     QGridLayout* speedControlLayout = new QGridLayout( this );
     speedControlLayout->addWidget( speedSlider, 0, 0, 1, 3 );
     speedControlLayout->addWidget( slowerButton, 1, 0 );
-    speedControlLayout->addWidget( normalSpeedButton, 1, 1, 1, 1, Qt::AlignRight );
+    speedControlLayout->addWidget( normalSpeedButton, 1, 1, 1, 1, Qt::AlignHCenter );
     speedControlLayout->addWidget( fasterButton, 1, 2, 1, 1, Qt::AlignRight );
     speedControlLayout->setContentsMargins( 0, 0, 0, 0 );
     speedControlLayout->setSpacing( 0 );
 
     lastValue = 0;
 
+    connect( THEMIM, &MainInputManager::inputChanged, this, &SpeedControlWidget::activateOnState );
+    connect( THEMIM->getIM(), &InputManager::rateChanged, this, &SpeedControlWidget::updateControls );
     activateOnState();
+    updateControls( currentRate( p_intf ) );
 }
 
 void SpeedControlWidget::activateOnState()
 {
     speedSlider->setEnabled( THEMIM->getIM()->hasInput() );
-    //spinBox->setEnabled( THEMIM->getIM()->hasInput() );
 }
 
 void SpeedControlWidget::updateControls( float rate )
@@ -786,7 +900,6 @@ void SpeedControlWidget::updateControls( float rate )
     lastValue = sliderValue;
 
     speedSlider->setValue( sliderValue );
-    //spinBox->setValue( rate );
 }
 
 void SpeedControlWidget::updateRate( int sliderValue )
@@ -799,12 +912,6 @@ void SpeedControlWidget::updateRate( int sliderValue )
     int rate = INPUT_RATE_DEFAULT / speed;
 
     THEMIM->getIM()->setRate(rate);
-    //spinBox->setValue( var_InheritFloat( THEPL, "rate" ) );
-}
-
-void SpeedControlWidget::updateSpinBoxRate( double r )
-{
-    var_SetFloat( THEPL, "rate", r );
 }
 
 void SpeedControlWidget::resetRate()
@@ -918,7 +1025,7 @@ TimeLabel::TimeLabel( intf_thread_t *_p_intf, TimeLabel::Display _displayType  )
 {
     b_remainingTime = false;
     if( _displayType != TimeLabel::Elapsed )
-        b_remainingTime = getSettings()->value( "MainWindow/ShowRemainingTime", false ).toBool();
+        b_remainingTime = getSettings()->value( "MainWindow/ShowRemainingTime", true ).toBool();
     switch( _displayType ) {
         case TimeLabel::Elapsed:
             setText( " --:-- " );
@@ -984,10 +1091,15 @@ void TimeLabel::refresh()
 
 void TimeLabel::setDisplayPosition( float pos, int64_t t, int length )
 {
+    /* the deck's seek-row labels keep at least the token width */
+    const QSize deckMin( displayType == TimeLabel::Both ? 0
+                         : Theme::instance()->px( RedesignTokens::Deck::TimeW ), 0 );
+    /* the design's minus sign, U+2212 */
+    const QChar minus( 0x2212 );
     cachedPos = pos;
     if( pos == -1.f )
     {
-        setMinimumSize( QSize( 0, 0 ) );
+        setMinimumSize( deckMin );
         if( displayType == TimeLabel::Both )
             setText( "--:--/--:--" );
         else
@@ -997,50 +1109,59 @@ void TimeLabel::setDisplayPosition( float pos, int64_t t, int length )
 
     int time = t / 1000000;
 
-    secstotimestr( psz_length, length );
-    secstotimestr( psz_time, ( b_remainingTime && length ) ? length - time
-                                                           : time );
+    const QString lengthStr = timeString( length );
+    const QString timeStr = timeString( ( b_remainingTime && length > 0 ) ? qMax( 0, length - time )
+                                                                          : time );
 
-    // compute the minimum size that will be required for the psz_length
+    // compute the minimum size that will be required for the lengthStr
     // and use it to enforce a minimal size to avoid "dancing" widgets
     QSize minsize( 0, 0 );
     if ( length > 0 )
     {
         QMargins margins = contentsMargins();
         minsize += QSize(
-                  fontMetrics().size( 0, QString( psz_length ), 0, 0 ).width(),
+                  fontMetrics().size( 0, lengthStr, 0, 0 ).width(),
                   sizeHint().height()
                 );
         minsize += QSize( margins.left() + margins.right() + 8, 0 ); /* +padding */
 
         if ( b_remainingTime )
-            minsize += QSize( fontMetrics().size( 0, "-", 0, 0 ).width(), 0 );
+            minsize += QSize( fontMetrics().size( 0, minus, 0, 0 ).width(), 0 );
     }
+    /* shortcut: equal-width digits come from the font (Segoe UI's default
+       figures); Qt 5.6 cannot ask for tnum. The minimum size stops jitter. */
+    minsize = minsize.expandedTo( deckMin );
 
     switch( displayType )
     {
         case TimeLabel::Elapsed:
             setMinimumSize( minsize );
-            setText( QString( psz_time ) );
+            setText( timeStr );
             break;
         case TimeLabel::Remaining:
-            if( b_remainingTime )
+            if( length <= 0 )
+            {
+                /* live or unknown length: no total, no negative time */
+                setMinimumSize( minsize );
+                setText( qtr( "Live" ) );
+            }
+            else if( b_remainingTime )
             {
                 setMinimumSize( minsize );
-                setText( QString("-") + QString( psz_time ) );
+                setText( minus + timeStr );
             }
             else
             {
-                setMinimumSize( QSize( 0, 0 ) );
-                setText( QString( psz_length ) );
+                setMinimumSize( minsize );
+                setText( lengthStr );
             }
             break;
         case TimeLabel::Both:
         default:
             QString timestr = QString( "%1%2/%3" )
-            .arg( QString( (b_remainingTime && length) ? "-" : "" ) )
-            .arg( QString( psz_time ) )
-            .arg( QString( ( !length && time ) ? "--:--" : psz_length ) );
+            .arg( (b_remainingTime && length > 0) ? QString( minus ) : QString() )
+            .arg( timeStr )
+            .arg( ( !length && time ) ? QString( "--:--" ) : lengthStr );
 
             setText( timestr );
             break;

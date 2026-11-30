@@ -38,7 +38,6 @@
 #include "dialogs_provider.hpp" /* THEDP creation */
 #ifdef _WIN32
 # include "main_interface_win32.hpp"
-# include "util/qvlcframe.hpp" /* Accent Color */
 #else
 # include "main_interface.hpp"   /* MainInterface creation */
 #endif
@@ -47,7 +46,10 @@
 #include "dialogs/help.hpp"     /* Launch Update */
 #include "recents.hpp"          /* Recents Item destruction */
 #include "util/qvlcapp.hpp"     /* QVLCApplication definition */
+#include "util/theme.hpp"       /* Theme creation */
+#include "util/customwidgets.hpp" /* installAccessibleFixes */
 #include "components/playlist/playlist_model.hpp" /* for ~PLModel() */
+#include "components/spectrum.hpp" /* OpenSpectrumFilter */
 
 #include <vlc_plugin.h>
 #include <vlc_vout_window.h>
@@ -123,7 +125,13 @@ static void ShowDialog   ( intf_thread_t *, int, int, intf_dialog_args_t * );
 #define ERROR_TEXT N_( "Show unimportant error and warnings dialogs" )
 
 #define QT_DARK_TEXT N_( "Enable Dark Mode" )
-#define QT_DARK_LONGTEXT N_( "Applies a dark theme to the style." )
+#define QT_DARK_LONGTEXT N_( "Forces the dark theme while the theme follows the system." )
+
+#define QT_THEME_TEXT N_( "Theme" )
+#define QT_THEME_LONGTEXT N_( "Colours of the interface. \"Follow the system\" " \
+                              "uses the light or dark app mode of Windows and " \
+                              "follows its changes; it is dark when the dark " \
+                              "mode option is enabled." )
 
 #define UPDATER_TEXT N_( "Activate the updates availability notification" )
 #define UPDATER_LONGTEXT N_( "Activate the automatic notification of new " \
@@ -163,6 +171,9 @@ static void ShowDialog   ( intf_thread_t *, int, int, intf_dialog_args_t * );
 #define QT_AUTOLOAD_EXTENSIONS_LONGTEXT N_( "Automatically load the "\
                                             "extensions module on startup." )
 
+#define QT_IMMERSIVE_TEXT N_( "Immersive layout" )
+#define QT_IMMERSIVE_LONGTEXT N_( "The video fills the window and the controls float over it, hiding while a video plays and the mouse rests." )
+
 #define QT_MINIMAL_MODE_TEXT N_("Start in minimal view (without menus)" )
 
 #define QT_BGCONE_TEXT N_( "Display background cone or art" )
@@ -182,6 +193,8 @@ static void ShowDialog   ( intf_thread_t *, int, int, intf_dialog_args_t * );
 #define QT_PAUSE_MINIMIZED_TEXT N_( "Pause the video playback when minimized" )
 #define QT_PAUSE_MINIMIZED_LONGTEXT N_( \
     "With this option enabled, the playback will be automatically paused when minimizing the window." )
+
+#define ATOB_KEY_TEXT N_( "Loop from point A to point B continuously." )
 
 #define ICONCHANGE_TEXT N_( "Allow automatic icon changes")
 #define ICONCHANGE_LONGTEXT N_( \
@@ -209,6 +222,12 @@ static const int i_continue_list[] =
 static const char *const psz_continue_list_text[] =
     { N_("Never"), N_("Ask"), N_("Always") };
 
+static const int i_theme_list[] =
+    { Theme::FollowSystem, Theme::Dark, Theme::Light };
+
+static const char *const psz_theme_list_text[] =
+    { N_("Follow the system"), N_("Dark"), N_("Light") };
+
 static const int i_raise_list[] =
     { MainInterface::RAISE_NEVER, MainInterface::RAISE_VIDEO, \
       MainInterface::RAISE_AUDIO, MainInterface::RAISE_AUDIOVIDEO,  };
@@ -229,6 +248,8 @@ vlc_module_begin ()
 
     add_bool( "qt-minimal-view", false, QT_MINIMAL_MODE_TEXT,
               QT_MINIMAL_MODE_TEXT, false );
+    add_bool( "qt-immersive", false, QT_IMMERSIVE_TEXT,
+              QT_IMMERSIVE_LONGTEXT, false )
 
     add_bool( "qt-system-tray", true, SYSTRAY_TEXT, SYSTRAY_LONGTEXT, false)
 
@@ -244,10 +265,12 @@ vlc_module_begin ()
 
     add_float_with_range( "qt-opacity", 1., 0.1, 1., OPACITY_TEXT,
                           OPACITY_LONGTEXT, false )
-    add_float_with_range( "qt-fs-opacity", 0.8, 0.1, 1., OPACITY_FS_TEXT,
+    /* 1 (stock 0.8): the controller paints its own translucent glass */
+    add_float_with_range( "qt-fs-opacity", 1., 0.1, 1., OPACITY_FS_TEXT,
                           OPACITY_FS_LONGTEXT, false )
 
-    add_bool( "qt-video-autoresize", true, KEEPSIZE_TEXT,
+    /* off (P6-7): the window keeps the size the user gave it */
+    add_bool( "qt-video-autoresize", false, KEEPSIZE_TEXT,
               KEEPSIZE_LONGTEXT, false )
     add_bool( "qt-name-in-title", true, TITLE_TEXT,
               TITLE_LONGTEXT, false )
@@ -262,6 +285,8 @@ vlc_module_begin ()
             change_integer_list(i_continue_list, psz_continue_list_text )
     add_bool( "qt-dark-palette", false, QT_DARK_TEXT,
                   QT_DARK_LONGTEXT, false )
+    add_integer( "qt-redesign-theme", Theme::FollowSystem, QT_THEME_TEXT, QT_THEME_LONGTEXT, false )
+            change_integer_list( i_theme_list, psz_theme_list_text )
 
 #ifdef UPDATE_CHECK
     add_bool( "qt-updates-notif", true, UPDATER_TEXT,
@@ -307,7 +332,14 @@ vlc_module_begin ()
 
     add_bool( "qt-icon-change", true, ICONCHANGE_TEXT, ICONCHANGE_LONGTEXT, true )
 
-    add_integer_with_range( "qt-max-volume", 125, 60, 300, VOLUME_MAX_TEXT, VOLUME_MAX_TEXT, true)
+    add_integer_with_range( "qt-max-volume", 200, 60, 300, VOLUME_MAX_TEXT, VOLUME_MAX_TEXT, true)
+
+    /* The A->B loop's hotkey: the core has no action for it. Private: the
+     * Hotkeys table lists it (KeySelectorControl), an advanced panel of
+     * its own would be a second table. No global key: no one listens. */
+    add_string_inner( CONFIG_ITEM_KEY, "key-atob" /* MENU_KEY_ATOB */, ATOB_KEY_TEXT, ATOB_KEY_TEXT, false,
+                      "Shift+l" )
+        change_private()
 
     add_integer_with_range( "qt-fs-sensitivity", 3, 0, 4000, FULLSCREEN_CONTROL_PIXELS,
             FULLSCREEN_CONTROL_PIXELS, true)
@@ -334,6 +366,15 @@ vlc_module_begin ()
     add_submodule ()
         set_capability( "vout window", 0 )
         set_callbacks( WindowOpen, WindowClose )
+
+    /* the audio mode's spectrum: put on the playlist's audio output by
+     * SpectrumWidget::setTap, never by the user (priority 0); the
+     * preferences' filter lists leave it out (ModuleListConfigControl) */
+    add_submodule ()
+        set_description( N_("Qt spectrum tap") )
+        set_capability( "audio filter", 0 )
+        add_shortcut( "qt_spectrum" )
+        set_callbacks( OpenSpectrumFilter, NULL )
 
 vlc_module_end ()
 
@@ -388,64 +429,6 @@ static bool HasX11( vlc_object_t *obj )
     return true;
 }
 #endif
-
-bool isDarkPaletteEnabled(intf_thread_t *p_intf) {
-    static const bool darkPalette = var_InheritBool( p_intf, "qt-dark-palette" );
-    return darkPalette;
-}
-
-void applyDarkPalette() {
-    QPalette darkPalette;
-    static const QColor darkColor  (33, 33, 33);
-    static const QColor gray       (75,75,75);
-    static const QColor lightGray  (138, 138, 138);
-    static const QColor baseColor  (18, 18, 18);
-    static const QColor linkColor  (255, 168, 81);
-
-#ifdef Q_OS_WIN
-    QColor accentColor = getWindowsAccentColor();
-#else
-    QColor accentColor (42, 130, 218);
-#endif
-
-    // Active group (the currently focused window)
-    darkPalette.setColor(QPalette::Active, QPalette::Window,          darkColor);
-    darkPalette.setColor(QPalette::Active, QPalette::WindowText,      Qt::white);
-    darkPalette.setColor(QPalette::Active, QPalette::Base,            baseColor);
-    darkPalette.setColor(QPalette::Active, QPalette::AlternateBase,   darkColor);
-    darkPalette.setColor(QPalette::Active, QPalette::Button,          darkColor);
-    darkPalette.setColor(QPalette::Active, QPalette::ButtonText,      Qt::white);
-    darkPalette.setColor(QPalette::Active, QPalette::Text,            Qt::white);
-    darkPalette.setColor(QPalette::Active, QPalette::Highlight,       accentColor);
-    darkPalette.setColor(QPalette::Active, QPalette::HighlightedText, Qt::white);
-    darkPalette.setColor(QPalette::Active, QPalette::Link,            linkColor);
-
-    // Inactive group (unfocused window)
-    darkPalette.setColor(QPalette::Inactive, QPalette::Window,          darkColor);
-    darkPalette.setColor(QPalette::Inactive, QPalette::WindowText,      lightGray);
-    darkPalette.setColor(QPalette::Inactive, QPalette::Base,            baseColor);
-    darkPalette.setColor(QPalette::Inactive, QPalette::AlternateBase,   darkColor);
-    darkPalette.setColor(QPalette::Inactive, QPalette::Button,          darkColor);
-    darkPalette.setColor(QPalette::Inactive, QPalette::ButtonText,      lightGray);
-    darkPalette.setColor(QPalette::Inactive, QPalette::Text,            lightGray);
-    darkPalette.setColor(QPalette::Inactive, QPalette::Highlight,       accentColor);
-    darkPalette.setColor(QPalette::Inactive, QPalette::HighlightedText, lightGray);
-
-    // Disabled group (grayed-out widgets)
-    darkPalette.setColor(QPalette::Disabled, QPalette::Window,          darkColor);
-    darkPalette.setColor(QPalette::Disabled, QPalette::WindowText,      lightGray);
-    darkPalette.setColor(QPalette::Disabled, QPalette::Base,            baseColor);
-    darkPalette.setColor(QPalette::Disabled, QPalette::AlternateBase,   darkColor);
-    darkPalette.setColor(QPalette::Disabled, QPalette::Button,          baseColor);
-    darkPalette.setColor(QPalette::Disabled, QPalette::ButtonText,      gray);
-    darkPalette.setColor(QPalette::Disabled, QPalette::Text,            gray);
-    darkPalette.setColor(QPalette::Disabled, QPalette::Highlight,       gray);
-    darkPalette.setColor(QPalette::Disabled, QPalette::HighlightedText, gray);
-    darkPalette.setColor(QPalette::Disabled, QPalette::Light,           darkColor);
-
-    // Apply the dark palette globally
-    QApplication::setPalette(darkPalette);
-}
 
 /* Open Interface */
 static int Open( vlc_object_t *p_this, bool isDialogProvider )
@@ -568,6 +551,9 @@ static void *ThreadPlatform( void *obj, char *platform_name )
 #if HAS_QT57
     QApplication::setAttribute( Qt::AA_UseStyleSheetPropagationInWidgetStyles, true);
 #endif
+    /* the embedded video's native window must not make its siblings
+     * native too (see MainInterface::createMainWidget) */
+    QApplication::setAttribute( Qt::AA_DontCreateNativeWidgetSiblings );
 
     /* Start the QApplication here */
     QVLCApp app( argc, argv );
@@ -577,6 +563,7 @@ static void *ThreadPlatform( void *obj, char *platform_name )
     app.setLayoutDirection(QLocale().textDirection());
 
     p_sys->p_app = &app;
+    installAccessibleFixes();
 
 
     /* All the settings are in the .conf/.ini style */
@@ -601,6 +588,10 @@ static void *ThreadPlatform( void *obj, char *platform_name )
         app.setWindowIcon( QIcon::fromTheme( "vlc-xmas", QIcon( ":/logo/vlc128-xmas.png" ) ) );
     else
         app.setWindowIcon( QIcon::fromTheme( "vlc", QIcon( ":/logo/vlc256.png" ) ) );
+
+    /* Style, palette, font and stylesheet, before the first window */
+    Theme theme( p_intf );
+    theme.apply( app );
 
     /* Initialize the Dialog Provider and the Main Input Manager */
     DialogsProvider::getInstance( p_intf );
@@ -676,15 +667,6 @@ static void *ThreadPlatform( void *obj, char *platform_name )
     const QUrl homeUrl = QUrl::fromLocalFile(QVLCUserDir( VLC_HOME_DIR ));
     p_sys->filepath =
          getSettings()->value( "filedialog-path", homeUrl ).toUrl();
-
-    /* Loads and tries to apply the preferred QStyle */
-    QString s_style = getSettings()->value( "MainWindow/QtStyle", "" ).toString();
-    if (!s_style.isEmpty())
-        QApplication::setStyle( s_style );
-
-    // Apply dark palette only if dark palette is enabled
-    if (isDarkPaletteEnabled(p_intf))
-        applyDarkPalette();
 
     /* Launch */
     app.exec();

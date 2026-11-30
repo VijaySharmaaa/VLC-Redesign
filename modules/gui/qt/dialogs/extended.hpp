@@ -24,17 +24,30 @@
 #ifndef QVLC_EXTENDED_DIALOG_H_
 #define QVLC_EXTENDED_DIALOG_H_ 1
 
-#include "util/qvlcframe.hpp"
+#include "qt.hpp"
 
 #include "components/extended_panels.hpp"
+#include "components/side_panel.hpp"
+#include "util/breakpoints.hpp"
 #include "util/singleton.hpp"
 
-class QTabWidget;
+#include <QPointer>
 
-class ExtendedDialog : public QVLCDialog, public Singleton<ExtendedDialog>
+class QPushButton;
+class QTabWidget;
+class QToolButton;
+class QHBoxLayout;
+
+/* The Effects and filters sheet (DESIGN_SPEC 7, decision P5-1). With the
+ * main window it docks at the right of the central stack like the
+ * PlaylistPanel (SidePanel: the video shrinks, a drawer at XS). Without one (Qt only as dialog provider) it is a
+ * window of its own that keeps EPanel/geometry. The two docked panels share
+ * the right side: opening one closes the other. */
+class ExtendedDialog : public SidePanel, public Singleton<ExtendedDialog>
 {
     Q_OBJECT
 public:
+    /* the top-level tab indexes DialogsProvider relies on */
     enum
     {
         AUDIO_TAB = 0,
@@ -44,16 +57,40 @@ public:
     };
     void showTab( int i );
     int currentTab();
+
+public slots:
+    void setBreakpoint( BreakpointWatcher::Size );
+
+protected:
+    /* the deck's effects button shows open meanwhile */
+    void showEvent( QShowEvent * ) Q_DECL_OVERRIDE;
+    void hideEvent( QHideEvent * ) Q_DECL_OVERRIDE;
+    void paintSheet( QPainter &, const QRect & ) Q_DECL_OVERRIDE;
+    void keyPressEvent( QKeyEvent * ) Q_DECL_OVERRIDE;
+
 private:
     ExtendedDialog( intf_thread_t * );
     virtual ~ExtendedDialog();
+
+    void showPage( QTabWidget *pages, int page );
+    void updateMore();
+
+    intf_thread_t *p_intf;
 
     SyncControls *syncW;
     ExtVideo *videoEffect;
     Equalizer *equal;
     QTabWidget *mainTabW;
+    QTabWidget *audioTab;
+    QTabWidget *videoTab;
+    QToolButton *moreButton;
+    /* "More" beside the tabs, or in the header in the narrow drawer */
+    QWidget *moreCorner;
+    QHBoxLayout *head;
     QPushButton *m_applyButton;
     QHash<QString, QVariant> m_hashConfigs[2];
+    /* the focus before the sheet opened, which gets it back */
+    QPointer<QWidget> focusBefore;
 private slots:
     void changedItem( int );
     void currentTabChanged( int );
@@ -65,4 +102,3 @@ private slots:
 };
 
 #endif
-

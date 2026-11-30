@@ -62,6 +62,7 @@
 #include <QApplication>
 #include <QSignalMapper>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QUrl>
 
 #define I_OP_DIR_WINTITLE I_DIR_OR_FOLDER( N_("Open Directory"), \
@@ -247,17 +248,50 @@ void DialogsProvider::playlistDialog()
     PlaylistDialog::getInstance( p_intf )->toggleVisible();
 }
 
+/* The Preferences page of the window; the dialog when the complete tree is
+ * asked for (it opens on it) or the window can't show the page */
 void DialogsProvider::prefsDialog()
 {
-    PrefsDialog *p = new PrefsDialog( (QWidget *)p_intf->p_sys->p_mi, p_intf );
-    p->toggleVisible();
+    MainInterface *mi = p_intf->p_sys->p_mi;
+    if( mi && !var_InheritBool( p_intf, "qt-advanced-pref" )
+           && !var_InheritBool( p_intf, "advanced" ) && mi->showPreferences() )
+        return;
+    /* one dialog: behind the mini player nothing blocks a second Ctrl+P,
+     * and two would save over each other */
+    if( !prefs )
+        prefs = new PrefsDialog( (QWidget *)mi, p_intf );
+    prefs->show();
+    prefs->raise();
+    prefs->activateWindow();
+}
+
+void DialogsProvider::setPanelShown( int action, bool shown )
+{
+    if( shown == shownPanels.contains( action ) )
+        return;
+    if( shown )
+        shownPanels.insert( action );
+    else
+        shownPanels.remove( action );
+    emit panelShown( action, shown );
+}
+
+/* The Effects sheet docks beside the content, and Preferences keep the
+ * area (the sheet steps aside there): Ctrl+E, the menus and the deck button
+ * do nothing until the user leaves the page */
+static bool sheetBlocked( intf_thread_t *p_intf )
+{
+    MainInterface *mi = p_intf->p_sys->p_mi;
+    return mi && mi->preferencesShown();
 }
 
 void DialogsProvider::extendedDialog()
 {
+    if( sheetBlocked( p_intf ) )
+        return;
     ExtendedDialog *extDialog = ExtendedDialog::getInstance(p_intf );
 
-    if( !extDialog->isVisible() || /* Hidden */
+    if( !extDialog->isOpen() || /* Hidden */
         extDialog->currentTab() != 0 )  /* wrong tab */
         extDialog->showTab( 0 );
     else
@@ -266,9 +300,11 @@ void DialogsProvider::extendedDialog()
 
 void DialogsProvider::synchroDialog()
 {
+    if( sheetBlocked( p_intf ) )
+        return;
     ExtendedDialog *extDialog = ExtendedDialog::getInstance(p_intf );
 
-    if( !extDialog->isVisible() || /* Hidden */
+    if( !extDialog->isOpen() || /* Hidden */
         extDialog->currentTab() != 2 )  /* wrong tab */
         extDialog->showTab( 2 );
     else
@@ -827,9 +863,14 @@ void DialogsProvider::loadSubtitlesFile()
 
     foreach( const QString &qsUrl, qsl )
     {
-        if( input_AddSlave( p_input, SLAVE_TYPE_SPU, qtu( qsUrl ), true, true, false ) )
+        /* the main window's toast says it: no on-video OSD as well */
+        if( input_AddSlave( p_input, SLAVE_TYPE_SPU, qtu( qsUrl ), true,
+                            p_intf->p_sys->p_mi == NULL, false ) )
             msg_Warn( p_intf, "unable to load subtitles from '%s'",
                       qtu( qsUrl ) );
+        else if( p_intf->p_sys->p_mi )
+            p_intf->p_sys->p_mi->showToast( qtr( "Loaded subtitle: %1" )
+                    .arg( QFileInfo( QUrl( qsUrl ).path() ).fileName() ) );
     }
 }
 

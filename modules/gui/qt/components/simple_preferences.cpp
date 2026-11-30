@@ -30,6 +30,7 @@
 #include "qt.hpp"
 #include "components/simple_preferences.hpp"
 #include "components/preferences_widgets.hpp"
+#include "util/theme.hpp"
 
 #include <vlc_config_cat.h>
 #include <vlc_configuration.h>
@@ -203,6 +204,20 @@ static int getDefaultAudioVolume(vlc_object_t *obj, const char *aout)
         return -1;
 }
 
+static QStringList audioFilters( intf_thread_t *p_intf )
+{
+    char* psz = config_GetPsz( p_intf, "audio-filter" );
+    QStringList filters = qfu( psz ).split( ':',
+                                  #if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
+                                      Qt::SkipEmptyParts
+                                  #else
+                                      QString::SkipEmptyParts
+                                  #endif
+                                );
+    free( psz );
+    return filters;
+}
+
 /*********************************************************************
  * The List of categories
  *********************************************************************/
@@ -293,6 +308,7 @@ SPrefsPanel::SPrefsPanel( intf_thread_t *_p_intf, QWidget *_parent,
                 control =  new type ## ConfigControl( VLC_OBJECT(p_intf), \
                            p_config, label, ui.qcontrol, false );         \
                 controls.append( control );                               \
+                ui.qcontrol->setProperty( "vlcOption", option );          \
             }                                                             \
             else {                                                        \
                 ui.qcontrol->setEnabled( false );                         \
@@ -306,6 +322,7 @@ SPrefsPanel::SPrefsPanel( intf_thread_t *_p_intf, QWidget *_parent,
                 control =  new BoolConfigControl( VLC_OBJECT(p_intf),     \
                            p_config, NULL, ui.qcontrol );          \
                 controls.append( control );                               \
+                ui.qcontrol->setProperty( "vlcOption", option );          \
             }                                                             \
             else { ui.qcontrol->setEnabled( false ); }
 
@@ -317,6 +334,7 @@ SPrefsPanel::SPrefsPanel( intf_thread_t *_p_intf, QWidget *_parent,
                 control =  new type ## ConfigControl( VLC_OBJECT(p_intf), \
                            p_config, label, qcontrol, false );            \
                 controls.append( control );                               \
+                qcontrol->setProperty( "vlcOption", option );             \
             }                                                             \
             else {                                                        \
                 QWidget *widget = label;                                  \
@@ -332,6 +350,7 @@ SPrefsPanel::SPrefsPanel( intf_thread_t *_p_intf, QWidget *_parent,
                 control =  new type ## ConfigControl( VLC_OBJECT(p_intf), \
                            p_config, label, ui.qcontrol );                \
                 controls.append( control );                               \
+                ui.qcontrol->setProperty( "vlcOption", option );          \
             }
 
 #define CONFIG_GENERIC_FILE( option, type, label, qcontrol, qbutton )     \
@@ -341,6 +360,7 @@ SPrefsPanel::SPrefsPanel( intf_thread_t *_p_intf, QWidget *_parent,
                 control =  new type ## ConfigControl( VLC_OBJECT(p_intf), \
                            p_config, label, qcontrol, qbutton );          \
                 controls.append( control );                               \
+                qcontrol->setProperty( "vlcOption", option );             \
             }
 
 #define START_SPREFS_CAT( name , label )    \
@@ -360,14 +380,7 @@ SPrefsPanel::SPrefsPanel( intf_thread_t *_p_intf, QWidget *_parent,
 
     // Title Label
     QLabel *panel_label = new QLabel;
-    QFont labelFont = QApplication::font();
-    labelFont.setPointSize( labelFont.pointSize() + 6 );
-    panel_label->setFont( labelFont );
-
-    // Title <hr>
-    QFrame *title_line = new QFrame;
-    title_line->setFrameShape(QFrame::HLine);
-    title_line->setFrameShadow(QFrame::Sunken);
+    panel_label->setFont( Theme::instance()->font( Theme::PanelTitle ) );
 
     QFont italicFont = QApplication::font();
     italicFont.setItalic( true );
@@ -544,6 +557,9 @@ SPrefsPanel::SPrefsPanel( intf_thread_t *_p_intf, QWidget *_parent,
             connect( ui.defaultVolume, &QSlider::valueChanged,
                      this, &SPrefsPanel::updateAudioVolume );
 
+            /* the check box labels the slider and its value */
+            ui.defaultVolume->setAccessibleName( ui.resetVolumeCheckbox->text() );
+            ui.volumeValue->setAccessibleName( ui.resetVolumeCheckbox->text() );
             ui.defaultVolume_zone->setEnabled( ui.resetVolumeCheckbox->isChecked() );
             connect( ui.resetVolumeCheckbox, &QCheckBox::toggled,
                      ui.defaultVolume_zone, &QWidget::setEnabled );
@@ -612,17 +628,7 @@ SPrefsPanel::SPrefsPanel( intf_thread_t *_p_intf, QWidget *_parent,
             connect( ui.volNormBox, &QCheckBox::toggled, ui.volNormSpin,
                      &QDoubleSpinBox::setEnabled );
 
-            char* psz = config_GetPsz( p_intf, "audio-filter" );
-            qs_filter = qfu( psz ).split( ':',
-                                          #if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
-                                              Qt::SkipEmptyParts
-                                          #else
-                                              QString::SkipEmptyParts
-                                          #endif
-                                        );
-
-            free( psz );
-
+            qs_filter = audioFilters( p_intf );
             bool b_enabled = ( qs_filter.contains( "normvol" ) );
             ui.volNormBox->setChecked( b_enabled );
             ui.volNormSpin->setEnabled( b_enabled );
@@ -669,6 +675,7 @@ SPrefsPanel::SPrefsPanel( intf_thread_t *_p_intf, QWidget *_parent,
 #endif
             CONFIG_GENERIC( "dvd", String, ui.DVDLabel,
                             DVDDeviceComboBox->lineEdit() );
+            ui.DVDDeviceComboBox->lineEdit()->setAccessibleName( ui.DVDLabel->text() );
             CONFIG_GENERIC_FILE( "input-record-path", Directory, ui.recordLabel,
                                  ui.recordPath, ui.recordBrowse );
 
@@ -702,6 +709,11 @@ SPrefsPanel::SPrefsPanel( intf_thread_t *_p_intf, QWidget *_parent,
             CONFIG_GENERIC( "sout-x264-preset", StringList, ui.x264Label, presetBox );
             CONFIG_GENERIC( "sout-x264-profile", StringList, ui.x264profileLabel, profileBox );
             CONFIG_GENERIC( "sout-x264-level", String, ui.x264profileLabel, levelBox );
+            /* two fields share each label: a name for each */
+            ui.presetBox->setAccessibleName( qtr( "x264 preset" ) );
+            ui.tuneBox->setAccessibleName( qtr( "x264 tuning" ) );
+            ui.profileBox->setAccessibleName( qtr( "x264 profile" ) );
+            ui.levelBox->setAccessibleName( qtr( "x264 level" ) );
             CONFIG_BOOL( "mkv-preload-local-dir", mkvPreloadBox );
 
             /* Caching */
@@ -783,9 +795,6 @@ SPrefsPanel::SPrefsPanel( intf_thread_t *_p_intf, QWidget *_parent,
                 ui.qt->setChecked( true );
             }
 
-            if ( var_InheritBool( p_intf, "qt-dark-palette" ) )
-                ui.qtdark->setChecked( true ); /*dark palette*/
-
             free( psz_intf );
 
             optionWidgets["skinRB"] = ui.skins;
@@ -796,6 +805,8 @@ SPrefsPanel::SPrefsPanel( intf_thread_t *_p_intf, QWidget *_parent,
             ui.stylesCombo->setCurrentIndex( ui.stylesCombo->findText(
                         getSettings()->value( "MainWindow/QtStyle", "" ).toString() ) );
             ui.stylesCombo->insertSeparator( 1 );
+            /* UI Automation lists the separator too: not as a nameless item */
+            ui.stylesCombo->setItemData( 1, qtr( "Separator" ), Qt::AccessibleTextRole );
             if ( ui.stylesCombo->currentIndex() < 0 )
                 ui.stylesCombo->setCurrentIndex( 0 ); /* default */
 
@@ -816,19 +827,17 @@ SPrefsPanel::SPrefsPanel( intf_thread_t *_p_intf, QWidget *_parent,
 #endif
             ui.styleStackedWidget->setCurrentIndex( radioGroup->checkedId() );
 
-			CONFIG_BOOL( "qt-dark-palette", qtdark );
-			// Connecting the stateChanged signal of the checkbox
-			connect(ui.qtdark, &QCheckBox::stateChanged, ui.stylesCombo, [combobox = ui.stylesCombo](const int state) {
-				if (state == Qt::CheckState::Checked) {
-					// Set the current style to "Fusion"
-					combobox->setCurrentText(QStringLiteral("Fusion"));
-					// Apply the dark palette
-					applyDarkPalette();
-				} else {
-					// Remove the custom palette and revert to the default
-					QApplication::setPalette(QApplication::style()->standardPalette());
-				}
-			});
+            /* applied by Theme::reload() when the preferences are saved */
+            CONFIG_GENERIC( "qt-redesign-theme", IntegerList, ui.themeLabel, themeCombo );
+            /* the old dark palette option forces dark while following the
+             * system: show the theme in effect, saving then migrates it */
+            if( var_InheritInteger( p_intf, "qt-redesign-theme" ) == 0
+             && var_InheritBool( p_intf, "qt-dark-palette" ) )
+            {
+                int dark = ui.themeCombo->findData( qlonglong( 1 ) );
+                if( dark >= 0 )
+                    ui.themeCombo->setCurrentIndex( dark );
+            }
 
             connect( ui.minimalviewBox, &QCheckBox::toggled,
                      ui.mainPreview, &InterfacePreviewWidget::setNormalPreview );
@@ -918,6 +927,8 @@ SPrefsPanel::SPrefsPanel( intf_thread_t *_p_intf, QWidget *_parent,
                             ui.fontSizeLabel, fontSize );
 
             CONFIG_GENERIC_NO_BOOL( "freetype-font", Font, ui.fontLabel, font );
+            if( ui.font->lineEdit() )
+                ui.font->lineEdit()->setAccessibleName( ui.fontLabel->text() );
             CONFIG_GENERIC_NO_BOOL( "freetype-color", Color, ui.fontColorLabel,
                             fontColor );
             CONFIG_GENERIC( "freetype-outline-thickness", IntegerList,
@@ -983,12 +994,12 @@ SPrefsPanel::SPrefsPanel( intf_thread_t *_p_intf, QWidget *_parent,
     }
 
     panel_layout->addWidget( panel_label );
-    panel_layout->addWidget( title_line );
 
     QScrollArea *scroller= new QScrollArea;
     scroller->setWidget( panel );
     scroller->setWidgetResizable( true );
     scroller->setFrameStyle( QFrame::NoFrame );
+    scroller->setAccessibleName( panel_label->text() ); /* a Tab stop */
     panel_layout->addWidget( scroller );
 
     setLayout( panel_layout );
@@ -1131,9 +1142,12 @@ void SPrefsPanel::apply()
         else
         //if( qobject_cast<QRadioButton *>(optionWidgets[qtRB])->isChecked() )
             config_PutPsz( p_intf, "intf", "" );
-        if( qobject_cast<QComboBox *>(optionWidgets["styleCB"]) )
+        if( QComboBox *styleCB = qobject_cast<QComboBox *>(optionWidgets["styleCB"]) )
+            /* item 0, "System's default", is stored empty: the theme's Fusion */
             getSettings()->setValue( "MainWindow/QtStyle",
-                qobject_cast<QComboBox *>(optionWidgets["styleCB"])->currentText() );
+                styleCB->currentIndex() == 0 ? QString() : styleCB->currentText() );
+        /* the Theme combo supersedes the old dark palette option */
+        config_PutInt( p_intf, "qt-dark-palette", 0 );
 #ifdef _WIN32
     saveLang();
 #endif
@@ -1149,6 +1163,8 @@ void SPrefsPanel::apply()
 
     case SPrefsAudio:
     {
+        /* now: the Preferences page keeps a panel while Effects saves */
+        qs_filter = audioFilters( p_intf );
         bool b_checked =
             qobject_cast<QCheckBox *>(optionWidgets["normalizerChB"])->isChecked();
         if( b_checked && !qs_filter.contains( "normvol" ) )
@@ -1235,7 +1251,7 @@ void SPrefsPanel::lastfm_Changed( int i_state )
 
 void SPrefsPanel::changeStyle( QString s_style )
 {
-    QApplication::setStyle( s_style );
+    Theme::instance()->setBaseStyle( s_style );
 
     /* force refresh on all widgets */
     QWidgetList widgets = QApplication::allWidgets();

@@ -30,11 +30,18 @@
 # include "config.h"
 #endif
 
+/* before vlc_threads.h, which makes a macro of QThread::msleep's name */
+#include <QThread>
+#include <QTimer>
+
 #include "qt.hpp"
 #include "components/open_panels.hpp"
 #include "dialogs/open.hpp"
 #include "dialogs_provider.hpp" /* Open Subtitle file */
+#include "util/customwidgets.hpp"     /* dropEarlyAccessibles */
 #include "util/qt_dirs.hpp"
+#include "util/theme.hpp"
+#include "util/redesign_icons.hpp"
 #include "util/validators.hpp"
 #include <vlc_intf_strings.h>
 #include <vlc_modules.h>
@@ -43,6 +50,7 @@
 #include <QFileDialog>
 #include <QDialogButtonBox>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QStackedLayout>
 #include <QCompleter>
 #include <QScrollArea>
@@ -79,6 +87,8 @@ FileOpenPanel::FileOpenPanel( QWidget *_parent, intf_thread_t *_p_intf ) :
 {
     /* Classic UI Setup */
     ui.setupUi( this );
+    /* "Use a subtitle file" is a checkable group box */
+    dropEarlyAccessibles( ui.subGroupBox );
 
     setAcceptDrops( true );
 
@@ -91,6 +101,10 @@ FileOpenPanel::FileOpenPanel( QWidget *_parent, intf_thread_t *_p_intf ) :
     /* Subtitles */
     /* Deactivate the subtitles control by default. */
     ui.subGroupBox->setEnabled( false );
+    ui.fileListWidg->setAccessibleName( qtr( "Selected files" ) );
+    /* the theme's glyphs, not the stock playlist pixmaps */
+    ui.fileBrowseButton->setIcon( Theme::themedIcon( RedesignIcons::IconAdd, Theme::Text2 ) );
+    ui.removeFileButton->setIcon( Theme::themedIcon( RedesignIcons::IconRemove, Theme::Text2 ) );
 
     /* Connects  */
     BUTTONACT( ui.fileBrowseButton, browseFile );
@@ -102,6 +116,7 @@ FileOpenPanel::FileOpenPanel( QWidget *_parent, intf_thread_t *_p_intf ) :
     connect( ui.fileListWidg, &QListWidget::itemChanged, this, &FileOpenPanel::updateMRL );
     connect( ui.subInput, &QLineEdit::textChanged, this, &FileOpenPanel::updateMRL );
     updateButtons();
+    nameFromLabels( this );
 }
 
 inline void FileOpenPanel::BuildOldPanel()
@@ -359,6 +374,7 @@ DiscOpenPanel::DiscOpenPanel( QWidget *_parent, intf_thread_t *_p_intf ) :
 
     /* Run once the updateButtons function in order to fill correctly the comboBoxes */
     updateButtons();
+    nameFromLabels( this );
 }
 
 #ifdef _WIN32 /* Disc drives probing for Windows */
@@ -663,9 +679,46 @@ NetOpenPanel::NetOpenPanel( QWidget *_parent, intf_thread_t *_p_intf ) :
     else
         b_recentList = false;
 
-    QFont smallFont = QApplication::font();
-    smallFont.setPointSize( smallFont.pointSize() - 1 );
-    ui.examples->setFont( smallFont );
+    /* DESIGN_SPEC 7 (1.6.2): a 38 px mono URL field, the protocols on one
+     * line (the examples stay in the tooltips), the recent streams listed */
+    Theme *t = Theme::instance();
+    ui.urlComboBox->setProperty( "role", "netUrl" );   /* no drop-down arrow */
+    ui.urlComboBox->setAccessibleName( qtr( "Network URL" ) );
+    ui.urlComboBox->setFont( t->font( Theme::Mono ) );
+    ui.urlComboBox->lineEdit()->setFont( t->font( Theme::Mono ) );
+    ui.urlComboBox->setMinimumHeight( t->metric( Theme::UrlInputH ) );
+    const QString examples = ui.examples->text();
+    ui.examples->setText( qtr( "Supports http, https, rtsp, rtmp, mms, udp, ftp, smb "
+                               "and HLS / DASH manifests." ) );
+    ui.examples->setWordWrap( true );
+    ui.examples->setToolTip( examples );
+    ui.urlComboBox->setToolTip( examples );
+
+    /* the recent streams: the combo keeps them (and saves them), the list
+     * shows them instead of a drop-down over the help */
+    QLabel *recentLabel = new QLabel( qtr( "Recent" ), ui.groupBox );
+    recentLabel->setFont( t->font( Theme::Overline ) );
+    recentLabel->setProperty( "role", "hint" );
+    recentView = new QListWidget( ui.groupBox );
+    recentView->setProperty( "role", "netRecent" );
+    recentView->setFont( t->font( Theme::Mono ) );
+    recentView->setHorizontalScrollBarPolicy( Qt::ScrollBarAlwaysOff );
+    recentView->setTextElideMode( Qt::ElideMiddle );
+    recentView->setAccessibleName( qtr( "Recent streams" ) );
+    recentView->setToolTip( qtr( "Click to fill the network URL" ) );
+    for( int i = 0; i < ui.urlComboBox->count(); i++ )
+        recentView->addItem( ui.urlComboBox->itemText( i ) );
+    recentLabel->setVisible( recentView->count() > 0 );
+    recentView->setVisible( recentView->count() > 0 );
+    ui.netLayout->addWidget( recentLabel, 3, 0 );
+    ui.netLayout->addWidget( recentView, 4, 0 );
+    connect( recentView, &QListWidget::itemActivated, this, [this]( QListWidgetItem *item ) {
+        ui.urlComboBox->setEditText( item->text() );
+        ui.urlComboBox->setFocus();
+    } );
+    connect( recentView, &QListWidget::itemClicked, this, [this]( QListWidgetItem *item ) {
+        ui.urlComboBox->setEditText( item->text() );
+    } );
 
     /* Use a simple validator for URLs */
     ui.urlComboBox->setValidator( new UrlValidator( this ) );
@@ -673,6 +726,7 @@ NetOpenPanel::NetOpenPanel( QWidget *_parent, intf_thread_t *_p_intf ) :
     /* QComboBox is by default case insensitive when editable */
     ui.urlComboBox->completer()->setCaseSensitivity( Qt::CaseSensitive );
     ui.urlComboBox->setFocus();
+    nameFromLabels( this );
 }
 
 NetOpenPanel::~NetOpenPanel()
@@ -701,7 +755,16 @@ void NetOpenPanel::clear()
 void NetOpenPanel::onAccept()
 {
     if( ui.urlComboBox->findText( ui.urlComboBox->currentText() ) == -1 )
+    {
         ui.urlComboBox->insertItem( 0, ui.urlComboBox->currentText());
+        if( b_recentList )
+        {
+            recentView->insertItem( 0, ui.urlComboBox->currentText() );
+            delete recentView->item( ui.urlComboBox->maxCount() );   /* as the combo */
+            recentView->show();
+            ui.netLayout->itemAtPosition( 3, 0 )->widget()->show();
+        }
+    }
 }
 
 void NetOpenPanel::onFocus()
@@ -736,13 +799,53 @@ void NetOpenPanel::updateMRL()
 /**************************************************************************
  * Open Capture device ( DVB, PVR, V4L, and similar )                     *
  **************************************************************************/
+#ifdef _WIN32
+static const char * const dshowDevOptions[2] = { "dshow-vdev", "dshow-adev" };
+
+/* The DirectShow devices, listed once a session off the GUI thread: the
+ * list (dshow's FindDevices, through devenum) blocked the interface for
+ * good on some machines, waiting on a Windows camera service.
+ * shortcut: never deleted, so nothing waits on a stuck scan and one that
+ * returns late finds its memory; it runs on the libvlc object, which goes
+ * at exit: give it a cancel path if a stuck scan ever returns that late */
+class DshowScan : public QThread
+{
+public:
+    explicit DshowScan( vlc_object_t *_obj ) : obj( _obj ) {}
+    QList<QPair<QString, QString> > devices[2];   /* per option: text, value */
+
+protected:
+    void run() Q_DECL_OVERRIDE
+    {
+        for( int i = 0; i < 2; i++ )
+        {
+            devices[i].clear();   /* read only once the scan has finished */
+            char **values, **texts;
+            const ssize_t count = config_GetPszChoices( obj, dshowDevOptions[i], &values, &texts );
+            for( ssize_t j = 0; j < count; j++ )
+            {
+                if( texts[j] && values[j] )
+                    devices[i].append( qMakePair( qfu( texts[j] ), qfu( values[j] ) ) );
+                free( texts[j] );
+                free( values[j] );
+            }
+            free( texts );
+            free( values );
+        }
+    }
+
+private:
+    vlc_object_t *obj;
+};
+static DshowScan *dshowScan = NULL;
+#endif
+
 CaptureOpenPanel::CaptureOpenPanel( QWidget *_parent, intf_thread_t *_p_intf ) :
                                 OpenPanel( _parent, _p_intf )
 {
     isInitialized = false;
 #ifdef _WIN32
-    vdevDshowW = NULL;
-    adevDshowW = NULL;
+    dshowDevs[0] = dshowDevs[1] = NULL;
 #endif
 }
 
@@ -785,32 +888,53 @@ void CaptureOpenPanel::initialize()
     if( module_exists( "dshow" ) ){
     addModuleAndLayouts( DSHOW_DEVICE, dshow, "DirectShow", QGridLayout );
 
-    /* dshow Main */
-    int line = 0;
-    module_config_t *p_config = config_FindConfig( "dshow-vdev" );
-    vdevDshowW = new StringListConfigControl(
-        VLC_OBJECT(p_intf), p_config, this );
-    vdevDshowW->insertIntoExistingGrid( dshowDevLayout, line );
-    line++;
-
-    p_config = config_FindConfig( "dshow-adev" );
-    adevDshowW = new StringListConfigControl(
-        VLC_OBJECT(p_intf), p_config, this );
-    adevDshowW->insertIntoExistingGrid( dshowDevLayout, line );
-    line++;
+    /* dshow Main: the video and audio devices, "Default" until listed */
+    for( int i = 0; i < 2; i++ )
+    {
+        module_config_t *p_config = config_FindConfig( dshowDevOptions[i] );
+        QLabel *label = new QLabel( qtr( p_config->psz_text ) );
+        QComboBox *combo = dshowDevs[i] = new QComboBox;
+        combo->setSizePolicy( QSizePolicy::MinimumExpanding, QSizePolicy::Preferred );
+        if( p_config->psz_longtext )
+        {
+            combo->setToolTip( qtr( p_config->psz_longtext ) );
+            label->setToolTip( combo->toolTip() );
+        }
+        label->setBuddy( combo );
+        combo->addItem( qtr( "Searching for devices..." ), QString() );
+        combo->setEnabled( false );
+        dshowDevLayout->addWidget( label, i, 0 );
+        dshowDevLayout->addWidget( combo, i, 1 );
+    }
+    if( !dshowScan )
+        dshowScan = new DshowScan( VLC_OBJECT( p_intf->obj.libvlc ) );
+    /* each new panel lists the devices plugged in by then, as stock did;
+     * one still scanning is left to finish (it fills this panel too) */
+    if( !dshowScan->isRunning() )
+        dshowScan->start();
+    /* connected first: a scan that ends meanwhile still fills them */
+    connect( dshowScan, &QThread::finished, this, &CaptureOpenPanel::fillDshowDevices );
+    if( dshowScan->isFinished() )
+        fillDshowDevices();
+    else   /* a scan that never returns still leaves the default device */
+        QTimer::singleShot( RedesignTokens::Dialogs::DshowScanWaitMs, this, [this]() {
+            if( !dshowScan->isFinished() )
+                fillDshowDevices();
+        } );
 
     /* dshow Properties */
     QLabel *dshowVSizeLabel = new QLabel( qtr( "Video size" ) );
     dshowPropLayout->addWidget( dshowVSizeLabel, 0, 0 );
 
     dshowVSizeLine = new QLineEdit;
+    dshowVSizeLabel->setBuddy( dshowVSizeLine );
     dshowPropLayout->addWidget( dshowVSizeLine, 0, 1);
     dshowPropLayout->addItem( new QSpacerItem( 20, 20, QSizePolicy::Expanding ),
             1, 0, 3, 1 );
 
     /* dshow CONNECTs */
-    CuMRL( vdevDshowW, &StringListConfigControl::changed );
-    CuMRL( adevDshowW, &StringListConfigControl::changed );
+    CuMRL( dshowDevs[0], QOverload<int>::of(&QComboBox::currentIndexChanged) );
+    CuMRL( dshowDevs[1], QOverload<int>::of(&QComboBox::currentIndexChanged) );
     CuMRL( dshowVSizeLine, &QLineEdit::textChanged );
     configList << "dshow-vdev" << "dshow-adev" << "dshow-size";
     }
@@ -1132,18 +1256,41 @@ void CaptureOpenPanel::initialize()
              stackedPropLayout, &QStackedLayout::setCurrentIndex );
     connect( ui.deviceCombo, QOverload<int>::of(&QComboBox::activated), this, &CaptureOpenPanel::updateMRL );
     connect( ui.deviceCombo, QOverload<int>::of(&QComboBox::activated), this, &CaptureOpenPanel::updateButtons );
+    nameFromLabels( this );
 
 #undef CuMRL
 #undef addModuleAndLayouts
 }
 
-CaptureOpenPanel::~CaptureOpenPanel()
-{
 #ifdef _WIN32
-    delete vdevDshowW;
-    delete adevDshowW;
-#endif
+/* the scan's lists, the configured device selected */
+void CaptureOpenPanel::fillDshowDevices()
+{
+    for( int i = 0; i < 2; i++ )
+    {
+        QComboBox *combo = dshowDevs[i];
+        const QSignalBlocker blocker( combo );
+        combo->clear();
+        char *current = config_GetPsz( p_intf, dshowDevOptions[i] );
+        const QString value = qfu( current ? current : "" );
+        free( current );
+        /* the list is the scan's until it ends */
+        if( dshowScan->isFinished() )
+            for( const auto &device : dshowScan->devices[i] )
+            {
+                combo->addItem( device.first, device.second );
+                if( device.second == value )
+                    combo->setCurrentIndex( combo->count() - 1 );
+            }
+        if( combo->count() == 0 )   /* the module failed to load, or no list yet */
+            combo->addItem( qtr( "Default" ), QString() );
+        combo->setEnabled( true );
+    }
+    /* the dialog's MRL is this panel's only while it shows */
+    if( isVisible() )
+        updateMRL();
 }
+#endif
 
 void CaptureOpenPanel::clear()
 {
@@ -1162,9 +1309,9 @@ void CaptureOpenPanel::updateMRL()
     case DSHOW_DEVICE:
         fileList << "dshow://";
         mrl+= " :dshow-vdev=" +
-            colon_escape( QString("%1").arg( vdevDshowW->getValue() ) );
+            colon_escape( dshowDevs[0]->currentData().toString() );
         mrl+= " :dshow-adev=" +
-            colon_escape( QString("%1").arg( adevDshowW->getValue() ) )+" ";
+            colon_escape( dshowDevs[1]->currentData().toString() )+" ";
         if( dshowVSizeLine->isModified() )
             mrl += ":dshow-size=" + dshowVSizeLine->text();
         break;

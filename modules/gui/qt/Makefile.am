@@ -36,6 +36,9 @@ libqt_plugin_la_CXXFLAGS += -DQT_HAS_XCB
 endif
 if HAVE_WIN32
 libqt_plugin_la_LIBADD += $(LIBCOM) -lcomctl32 -luuid
+# a private QPA header (main_interface_win32.cpp), in the include tree of
+# the Qt version the build found
+libqt_plugin_la_CPPFLAGS += '-DVLC_QT_WSI_H=<QtGui/$(QT_VERSION)/QtGui/qpa/qwindowsysteminterface.h>'
 endif
 if UPDATE_CHECK
 libqt_plugin_la_CPPFLAGS += -DUPDATE_CHECK
@@ -96,6 +99,23 @@ libqt_plugin_la_SOURCES = \
 	gui/qt/components/interface_widgets.cpp \
 	gui/qt/components/interface_widgets.hpp \
 	gui/qt/components/controller.cpp gui/qt/components/controller.hpp \
+	gui/qt/components/deck_popover.cpp gui/qt/components/deck_popover.hpp \
+	gui/qt/components/overlay_host.cpp gui/qt/components/overlay_host.hpp \
+	gui/qt/components/side_panel.cpp gui/qt/components/side_panel.hpp \
+	gui/qt/components/toast.cpp gui/qt/components/toast.hpp \
+	gui/qt/components/drop_overlay.cpp gui/qt/components/drop_overlay.hpp \
+	gui/qt/components/video_overlays.cpp gui/qt/components/video_overlays.hpp \
+	gui/qt/components/sidebar.cpp gui/qt/components/sidebar.hpp \
+	gui/qt/components/prefs_page.cpp gui/qt/components/prefs_page.hpp \
+	gui/qt/components/title_bar.cpp gui/qt/components/title_bar.hpp \
+	gui/qt/components/now_playing.cpp gui/qt/components/now_playing.hpp \
+	gui/qt/components/library/library_widgets.cpp gui/qt/components/library/library_widgets.hpp \
+	gui/qt/components/library/media_page.cpp gui/qt/components/library/media_page.hpp \
+	gui/qt/components/library/network_page.cpp gui/qt/components/library/network_page.hpp \
+	gui/qt/components/library/thumbnailer.cpp gui/qt/components/library/thumbnailer.hpp \
+	gui/qt/components/spectrum.cpp gui/qt/components/spectrum.hpp \
+	gui/qt/components/library/home_page.cpp \
+	gui/qt/components/library/home_page.hpp \
 	gui/qt/components/controller_widget.cpp \
 	gui/qt/components/controller_widget.hpp \
 	gui/qt/components/epg/EPGChannels.cpp \
@@ -118,6 +138,8 @@ libqt_plugin_la_SOURCES = \
 	gui/qt/components/playlist/playlist_item.hpp \
 	gui/qt/components/playlist/standardpanel.cpp \
 	gui/qt/components/playlist/standardpanel.hpp \
+	gui/qt/components/playlist/playlist_panel.cpp \
+	gui/qt/components/playlist/playlist_panel.hpp \
 	gui/qt/components/playlist/playlist.cpp \
 	gui/qt/components/playlist/playlist.hpp \
 	gui/qt/components/playlist/selector.cpp \
@@ -138,6 +160,8 @@ libqt_plugin_la_SOURCES = \
 	gui/qt/util/qt_dirs.cpp gui/qt/util/qt_dirs.hpp \
 	gui/qt/util/pictureflow.cpp gui/qt/util/pictureflow.hpp \
 	gui/qt/util/validators.cpp gui/qt/util/validators.hpp \
+	gui/qt/util/redesign_icons.hpp \
+	gui/qt/util/spectrum_analysis.hpp \
 	gui/qt/util/buttons/BrowseButton.cpp \
 	gui/qt/util/buttons/BrowseButton.hpp \
 	gui/qt/util/buttons/DeckButtonsLayout.cpp \
@@ -148,10 +172,13 @@ libqt_plugin_la_SOURCES = \
 	gui/qt/util/qvlcapp.hpp \
 	gui/qt/util/singleton.hpp \
 	gui/qt/util/imagehelper.cpp gui/qt/util/imagehelper.hpp \
+	gui/qt/util/theme.cpp gui/qt/util/theme.hpp gui/qt/util/theme_tokens.hpp \
+	gui/qt/util/breakpoints.cpp gui/qt/util/breakpoints.hpp \
 	gui/qt/styles/seekstyle.cpp gui/qt/styles/seekstyle.hpp
 if HAVE_WIN32
 libqt_plugin_la_SOURCES += \
-	gui/qt/main_interface_win32.cpp gui/qt/main_interface_win32.hpp
+	gui/qt/main_interface_win32.cpp gui/qt/main_interface_win32.hpp \
+	gui/qt/util/win_theme.hpp
 endif
 
 # Meta-object compilation
@@ -209,6 +236,18 @@ nodist_libqt_plugin_la_SOURCES = \
 	gui/qt/components/open_panels.moc.cpp \
 	gui/qt/components/interface_widgets.moc.cpp \
 	gui/qt/components/controller.moc.cpp \
+	gui/qt/components/overlay_host.moc.cpp \
+	gui/qt/components/toast.moc.cpp \
+	gui/qt/components/sidebar.moc.cpp \
+	gui/qt/components/prefs_page.moc.cpp \
+	gui/qt/components/title_bar.moc.cpp \
+	gui/qt/components/now_playing.moc.cpp \
+	gui/qt/components/library/library_widgets.moc.cpp \
+	gui/qt/components/library/media_page.moc.cpp \
+	gui/qt/components/library/network_page.moc.cpp \
+	gui/qt/components/library/thumbnailer.moc.cpp \
+	gui/qt/components/spectrum.moc.cpp \
+	gui/qt/components/library/home_page.moc.cpp \
 	gui/qt/components/controller_widget.moc.cpp \
 	gui/qt/components/epg/EPGChannels.moc.cpp \
 	gui/qt/components/epg/EPGProgram.moc.cpp \
@@ -220,6 +259,7 @@ nodist_libqt_plugin_la_SOURCES = \
 	gui/qt/components/playlist/playlist_model.moc.cpp \
 	gui/qt/components/playlist/playlist.moc.cpp \
 	gui/qt/components/playlist/standardpanel.moc.cpp \
+	gui/qt/components/playlist/playlist_panel.moc.cpp \
 	gui/qt/components/playlist/selector.moc.cpp \
 	gui/qt/components/sout/profile_selector.moc.cpp \
 	gui/qt/components/sout/sout_widgets.moc.cpp \
@@ -230,6 +270,8 @@ nodist_libqt_plugin_la_SOURCES = \
 	gui/qt/util/searchlineedit.moc.cpp \
 	gui/qt/util/qmenuview.moc.cpp \
 	gui/qt/util/qvlcapp.moc.cpp \
+	gui/qt/util/theme.moc.cpp \
+	gui/qt/util/breakpoints.moc.cpp \
 	gui/qt/util/pictureflow.moc.cpp \
 	gui/qt/util/validators.moc.cpp \
 	gui/qt/util/buttons/RoundButton.moc.cpp \
@@ -444,9 +486,138 @@ libqt_plugin_la_RES = \
 	gui/qt/pixmaps/win7/win7thumbnail_play.svg \
 	gui/qt/pixmaps/update.svg \
 	gui/qt/pixmaps/valid.svg \
-	gui/qt/pixmaps/search_clear.svg \
-	gui/qt/pixmaps/lock.svg
-EXTRA_DIST += gui/qt/vlc.qrc $(libqt_plugin_la_RES)
+	gui/qt/pixmaps/lock.svg \
+	gui/qt/pixmaps/redesign/1x_mobiledata.svg \
+	gui/qt/pixmaps/redesign/add.svg \
+	gui/qt/pixmaps/redesign/album.svg \
+	gui/qt/pixmaps/redesign/arrow_back.svg \
+	gui/qt/pixmaps/redesign/aspect_ratio.svg \
+	gui/qt/pixmaps/redesign/av_timer.svg \
+	gui/qt/pixmaps/redesign/blur_linear.svg \
+	gui/qt/pixmaps/redesign/blur_on.svg \
+	gui/qt/pixmaps/redesign/bookmark.svg \
+	gui/qt/pixmaps/redesign/bookmarks.svg \
+	gui/qt/pixmaps/redesign/build.svg \
+	gui/qt/pixmaps/redesign/call_to_action.svg \
+	gui/qt/pixmaps/redesign/cast.svg \
+	gui/qt/pixmaps/redesign/check.svg \
+	gui/qt/pixmaps/redesign/chevron_left.svg \
+	gui/qt/pixmaps/redesign/chevron_right.svg \
+	gui/qt/pixmaps/redesign/close.svg \
+	gui/qt/pixmaps/redesign/code.svg \
+	gui/qt/pixmaps/redesign/compress.svg \
+	gui/qt/pixmaps/redesign/cone.svg \
+	gui/qt/pixmaps/redesign/construction.svg \
+	gui/qt/pixmaps/redesign/content_copy.svg \
+	gui/qt/pixmaps/redesign/content_paste.svg \
+	gui/qt/pixmaps/redesign/create_new_folder.svg \
+	gui/qt/pixmaps/redesign/crop.svg \
+	gui/qt/pixmaps/redesign/crop_square.svg \
+	gui/qt/pixmaps/redesign/dashboard_customize.svg \
+	gui/qt/pixmaps/redesign/delete.svg \
+	gui/qt/pixmaps/redesign/dns.svg \
+	gui/qt/pixmaps/redesign/dock_to_bottom.svg \
+	gui/qt/pixmaps/redesign/dock_to_right.svg \
+	gui/qt/pixmaps/redesign/draft.svg \
+	gui/qt/pixmaps/redesign/edit.svg \
+	gui/qt/pixmaps/redesign/equalizer.svg \
+	gui/qt/pixmaps/redesign/error.svg \
+	gui/qt/pixmaps/redesign/event_note.svg \
+	gui/qt/pixmaps/redesign/expand_more.svg \
+	gui/qt/pixmaps/redesign/extension.svg \
+	gui/qt/pixmaps/redesign/fast_rewind_fill.svg \
+	gui/qt/pixmaps/redesign/fiber_manual_record.svg \
+	gui/qt/pixmaps/redesign/fiber_manual_record_fill.svg \
+	gui/qt/pixmaps/redesign/file_copy.svg \
+	gui/qt/pixmaps/redesign/file_open.svg \
+	gui/qt/pixmaps/redesign/first_page.svg \
+	gui/qt/pixmaps/redesign/fit_screen.svg \
+	gui/qt/pixmaps/redesign/folder.svg \
+	gui/qt/pixmaps/redesign/folder_open.svg \
+	gui/qt/pixmaps/redesign/forward_10.svg \
+	gui/qt/pixmaps/redesign/fullscreen.svg \
+	gui/qt/pixmaps/redesign/fullscreen_exit.svg \
+	gui/qt/pixmaps/redesign/graphic_eq.svg \
+	gui/qt/pixmaps/redesign/graphic_eq_fill.svg \
+	gui/qt/pixmaps/redesign/help.svg \
+	gui/qt/pixmaps/redesign/history.svg \
+	gui/qt/pixmaps/redesign/home_fill.svg \
+	gui/qt/pixmaps/redesign/info.svg \
+	gui/qt/pixmaps/redesign/input.svg \
+	gui/qt/pixmaps/redesign/keep.svg \
+	gui/qt/pixmaps/redesign/keyboard.svg \
+	gui/qt/pixmaps/redesign/keyboard_tab.svg \
+	gui/qt/pixmaps/redesign/lan_fill.svg \
+	gui/qt/pixmaps/redesign/language.svg \
+	gui/qt/pixmaps/redesign/laps.svg \
+	gui/qt/pixmaps/redesign/last_page.svg \
+	gui/qt/pixmaps/redesign/layers.svg \
+	gui/qt/pixmaps/redesign/library_music_fill.svg \
+	gui/qt/pixmaps/redesign/live_tv.svg \
+	gui/qt/pixmaps/redesign/logout.svg \
+	gui/qt/pixmaps/redesign/memory.svg \
+	gui/qt/pixmaps/redesign/menu.svg \
+	gui/qt/pixmaps/redesign/minimize.svg \
+	gui/qt/pixmaps/redesign/more_horiz.svg \
+	gui/qt/pixmaps/redesign/movie.svg \
+	gui/qt/pixmaps/redesign/movie_fill.svg \
+	gui/qt/pixmaps/redesign/music_note.svg \
+	gui/qt/pixmaps/redesign/note_add.svg \
+	gui/qt/pixmaps/redesign/open_in_full.svg \
+	gui/qt/pixmaps/redesign/palette.svg \
+	gui/qt/pixmaps/redesign/pause.svg \
+	gui/qt/pixmaps/redesign/pause_fill.svg \
+	gui/qt/pixmaps/redesign/photo_camera.svg \
+	gui/qt/pixmaps/redesign/picture_in_picture_alt.svg \
+	gui/qt/pixmaps/redesign/play_arrow.svg \
+	gui/qt/pixmaps/redesign/play_arrow_fill.svg \
+	gui/qt/pixmaps/redesign/playlist_add_check.svg \
+	gui/qt/pixmaps/redesign/playlist_play.svg \
+	gui/qt/pixmaps/redesign/playlist_remove.svg \
+	gui/qt/pixmaps/redesign/podcasts.svg \
+	gui/qt/pixmaps/redesign/radio.svg \
+	gui/qt/pixmaps/redesign/remove.svg \
+	gui/qt/pixmaps/redesign/repeat.svg \
+	gui/qt/pixmaps/redesign/repeat_one.svg \
+	gui/qt/pixmaps/redesign/replay_10.svg \
+	gui/qt/pixmaps/redesign/rss_feed.svg \
+	gui/qt/pixmaps/redesign/schedule.svg \
+	gui/qt/pixmaps/redesign/search.svg \
+	gui/qt/pixmaps/redesign/settings.svg \
+	gui/qt/pixmaps/redesign/shuffle.svg \
+	gui/qt/pixmaps/redesign/skip_next.svg \
+	gui/qt/pixmaps/redesign/skip_next_fill.svg \
+	gui/qt/pixmaps/redesign/skip_previous.svg \
+	gui/qt/pixmaps/redesign/skip_previous_fill.svg \
+	gui/qt/pixmaps/redesign/slow_motion_video.svg \
+	gui/qt/pixmaps/redesign/sort.svg \
+	gui/qt/pixmaps/redesign/spatial_audio.svg \
+	gui/qt/pixmaps/redesign/speaker.svg \
+	gui/qt/pixmaps/redesign/speed.svg \
+	gui/qt/pixmaps/redesign/stop.svg \
+	gui/qt/pixmaps/redesign/stop_fill.svg \
+	gui/qt/pixmaps/redesign/subtitles.svg \
+	gui/qt/pixmaps/redesign/surround_sound.svg \
+	gui/qt/pixmaps/redesign/sync_alt.svg \
+	gui/qt/pixmaps/redesign/terminal.svg \
+	gui/qt/pixmaps/redesign/title.svg \
+	gui/qt/pixmaps/redesign/transform.svg \
+	gui/qt/pixmaps/redesign/tune.svg \
+	gui/qt/pixmaps/redesign/update.svg \
+	gui/qt/pixmaps/redesign/videocam.svg \
+	gui/qt/pixmaps/redesign/view_list.svg \
+	gui/qt/pixmaps/redesign/visibility.svg \
+	gui/qt/pixmaps/redesign/volume_down.svg \
+	gui/qt/pixmaps/redesign/volume_down_fill.svg \
+	gui/qt/pixmaps/redesign/volume_off.svg \
+	gui/qt/pixmaps/redesign/volume_off_fill.svg \
+	gui/qt/pixmaps/redesign/volume_up.svg \
+	gui/qt/pixmaps/redesign/volume_up_fill.svg \
+	gui/qt/pixmaps/redesign/wallpaper.svg \
+	gui/qt/pixmaps/redesign/web.svg \
+	gui/qt/pixmaps/redesign/width.svg \
+	gui/qt/pixmaps/redesign/zoom_in.svg
+EXTRA_DIST += gui/qt/vlc.qrc $(libqt_plugin_la_RES) gui/qt/pixmaps/redesign/LICENSE
 
 nodist_libqt_plugin_la_SOURCES += gui/qt/resources.cpp
 
@@ -461,3 +632,9 @@ if ENABLE_QT
 gui_LTLIBRARIES += libqt_plugin.la
 BUILT_SOURCES += $(nodist_libqt_plugin_la_SOURCES)
 endif
+
+# header-only, no Qt or VLC; like the other module tests, a cross build
+# runs it only where the host can execute the target (wine binfmt)
+spectrum_analysis_test_SOURCES = gui/qt/util/spectrum_analysis_test.cpp
+check_PROGRAMS += spectrum_analysis_test
+TESTS += spectrum_analysis_test

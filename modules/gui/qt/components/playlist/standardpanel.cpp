@@ -41,6 +41,9 @@
 #include "dialogs/mediainfo.hpp"                  /* MediaInfoDialog */
 #include "util/qt_dirs.hpp"
 #include "util/imagehelper.hpp"
+#include "util/theme.hpp"                       /* Theme::setDestructive */
+#include "util/redesign_icons.hpp"
+#include "util/customwidgets.hpp"                /* hotkeyText */
 
 #include <vlc_services_discovery.h>               /* SD_CMD_SEARCH */
 #include <vlc_intf_strings.h>                     /* POP_ */
@@ -58,6 +61,7 @@
     I_DIR_OR_FOLDER( N_( "Enter a new name for the directory:" ), \
                      N_( "Enter a new name for the folder:" ) )
 
+#include <QFontInfo>
 #include <QHeaderView>
 #include <QMenu>
 #include <QKeyEvent>
@@ -71,6 +75,8 @@
 #include <QUrl>
 #include <QFont>
 #include <QActionGroup>
+#include <QApplication>
+#include <QClipboard>
 
 #include <assert.h>
 
@@ -112,9 +118,11 @@ StandardPLPanel::StandardPLPanel( PlaylistWidget *_parent,
     /* Saved Settings */
     int i_savedViewMode = getSettings()->value( "Playlist/view-mode", TREE_VIEW ).toInt();
 
-    QFont font = QApplication::font();
-    font.setPointSize( font.pointSize() + getSettings()->value( "Playlist/zoom", 0 ).toInt() );
-    model->setData( QModelIndex(), font, Qt::FontRole );
+    zoom = 0;
+    /* within updateZoom's bounds: stock VLC 3 saved it with weaker ones */
+    updateZoom( getSettings()->value( "Playlist/zoom", 0 ).toInt() );
+    applyZoom();
+    connect( Theme::instance(), &Theme::changed, this, &StandardPLPanel::applyZoom );
 
     showView( i_savedViewMode );
 
@@ -134,9 +142,7 @@ StandardPLPanel::~StandardPLPanel()
     if( treeView )
         getSettings()->setValue( "headerStateV2", treeView->header()->saveState() );
     getSettings()->setValue( "view-mode", currentViewIndex() );
-    getSettings()->setValue( "zoom",
-                model->data( QModelIndex(), Qt::FontRole ).value<QFont>().pointSize()
-                - QApplication::font().pointSize() );
+    getSettings()->setValue( "zoom", zoom );
     getSettings()->endGroup();
 }
 
@@ -176,104 +182,8 @@ bool StandardPLPanel::popup( const QPoint &point )
     QModelIndex index = popupIndex( currentView ); /* index for menu logic only. Do not store.*/
     VLCModel *model = qobject_cast<VLCModel *>(currentView->model());
 
-#define ADD_MENU_ENTRY( icon, title, act ) \
-    if ( model->isSupportedAction( act, index ) )\
-    {\
-    action = menu.addAction( icon, title ); \
-    container.action = act; \
-    action->setData( QVariant::fromValue( container ) );\
-    }
-
-    /* */
     QMenu menu;
-    QAction *action;
-    VLCModelSubInterface::actionsContainerType container;
-
-    /* Play/Stream/Info static actions */
-
-    ADD_MENU_ENTRY( QIcon( ":/toolbar/play_b.svg" ), qtr(I_POP_PLAY),
-                    VLCModelSubInterface::ACTION_PLAY )
-
-    ADD_MENU_ENTRY( QIcon( ":/toolbar/pause_b.svg" ), qtr("Pause"),
-                    VLCModelSubInterface::ACTION_PAUSE )
-
-    ADD_MENU_ENTRY( QIcon( ":/menu/stream.svg" ), qtr(I_POP_STREAM),
-                    VLCModelSubInterface::ACTION_STREAM )
-
-    ADD_MENU_ENTRY( QIcon(), qtr(I_POP_SAVE),
-                    VLCModelSubInterface::ACTION_SAVE );
-
-    ADD_MENU_ENTRY( QIcon( ":/menu/info.svg" ), qtr(I_POP_INFO),
-                    VLCModelSubInterface::ACTION_INFO );
-
-    menu.addSeparator();
-
-    ADD_MENU_ENTRY( QIcon( ":/type/folder-grey.svg" ), qtr(I_POP_EXPLORE),
-                    VLCModelSubInterface::ACTION_EXPLORE );
-
-    QIcon addIcon( ":/buttons/playlist/playlist_add.svg" );
-
-    ADD_MENU_ENTRY( addIcon, qtr(I_POP_NEWFOLDER),
-                    VLCModelSubInterface::ACTION_CREATENODE )
-
-    ADD_MENU_ENTRY( QIcon(), qtr(I_POP_RENAMEFOLDER),
-                    VLCModelSubInterface::ACTION_RENAMENODE )
-
-    menu.addSeparator();
-    /* In PL or ML, allow to add a file/folder */
-    ADD_MENU_ENTRY( addIcon, qtr(I_PL_ADDF),
-                    VLCModelSubInterface::ACTION_ENQUEUEFILE )
-
-    ADD_MENU_ENTRY( addIcon, qtr(I_PL_ADDDIR),
-                    VLCModelSubInterface::ACTION_ENQUEUEDIR )
-
-    ADD_MENU_ENTRY( addIcon, qtr(I_OP_ADVOP),
-                    VLCModelSubInterface::ACTION_ENQUEUEGENERIC )
-
-    ADD_MENU_ENTRY( QIcon(), qtr(I_PL_ADDPL),
-                    VLCModelSubInterface::ACTION_ADDTOPLAYLIST );
-
-    menu.addSeparator();
-    ADD_MENU_ENTRY( QIcon(), qtr( I_PL_SAVE ),
-                    VLCModelSubInterface::ACTION_SAVETOPLAYLIST );
-
-    menu.addSeparator();
-
-    /* Item removal */
-
-    ADD_MENU_ENTRY( QIcon( ":/buttons/playlist/playlist_remove.svg" ), qtr(I_POP_DEL),
-                    VLCModelSubInterface::ACTION_REMOVE );
-
-    ADD_MENU_ENTRY( QIcon( ":/toolbar/clear.svg" ), qtr("Clear the playlist"),
-                    VLCModelSubInterface::ACTION_CLEAR );
-
-    menu.addSeparator();
-
-    /* Playlist sorting */
-    if ( model->isSupportedAction( VLCModelSubInterface::ACTION_SORT, index ) )
-    {
-        QMenu *sortingMenu = new QMenu( qtr( "Sort by" ), &menu );
-        /* Choose what columns to show in sorting menu, not sure if this should be configurable*/
-        QList<int> sortingColumns;
-        sortingColumns << COLUMN_TITLE << COLUMN_ARTIST << COLUMN_ALBUM << COLUMN_TRACK_NUMBER << COLUMN_URI << COLUMN_DISC_NUMBER;
-        container.action = VLCModelSubInterface::ACTION_SORT;
-        foreach( int Column, sortingColumns )
-        {
-            action = sortingMenu->addAction( qfu( psz_column_title( Column ) ) + " " + qtr("Ascending") );
-            container.column = model->columnFromMeta(Column) + 1;
-            action->setData( QVariant::fromValue( container ) );
-
-            action = sortingMenu->addAction( qfu( psz_column_title( Column ) ) + " " + qtr("Descending") );
-            container.column = -1 * (model->columnFromMeta(Column)+1);
-            action->setData( QVariant::fromValue( container ) );
-        }
-        menu.addMenu( sortingMenu );
-    }
-    if ( model->isSupportedAction( VLCModelSubInterface::ACTION_SHUFFLE, index ) )
-    {
-        ADD_MENU_ENTRY( QIcon(), qtr("Shuffle playlist"),
-                    VLCModelSubInterface::ACTION_SHUFFLE );
-    }
+    addModelActions( &menu, model, index );
 
     /* Zoom */
     QMenu *zoomMenu = new QMenu( qtr( "Display size" ), &menu );
@@ -291,17 +201,145 @@ bool StandardPLPanel::popup( const QPoint &point )
         menu.exec( point ); return true;
     }
     else return false;
+}
+
+void StandardPLPanel::addModelActions( QMenu *menu, VLCModel *model, const QModelIndex &index )
+{
+#define ADD_MENU_ENTRY( icon, title, act ) \
+    if ( model->isSupportedAction( act, index ) )\
+    {\
+    action = menu->addAction( icon, title ); \
+    container.action = act; \
+    action->setData( QVariant::fromValue( container ) );\
+    }
+
+    QAction *action = NULL;
+    VLCModelSubInterface::actionsContainerType container;
+    /* the menus' redesign icons, in their tx2 (menus.cpp menuIcon) */
+    auto icon = []( const char *name ) { return Theme::themedIcon( name, Theme::Text2 ); };
+    /* the key in the shortcut column, shown only: the menu bar's and
+     * the view's own keys act on it (no key-* id, so no p_intf needed) */
+    auto keyed = []( const QString &label, const char *key ) {
+        return label + QLatin1Char( '\t' ) + hotkeyText( NULL, key );
+    };
+
+    /* Play/Stream/Info static actions */
+
+    ADD_MENU_ENTRY( icon( RedesignIcons::MenuPlay ), qtr(I_POP_PLAY),
+                    VLCModelSubInterface::ACTION_PLAY )
+
+    ADD_MENU_ENTRY( icon( RedesignIcons::MenuPause ), qtr("Pause"),
+                    VLCModelSubInterface::ACTION_PAUSE )
+
+    ADD_MENU_ENTRY( icon( RedesignIcons::MenuStream ), qtr(I_POP_STREAM),
+                    VLCModelSubInterface::ACTION_STREAM )
+
+    ADD_MENU_ENTRY( icon( RedesignIcons::MenuConvert ),
+                    keyed( qtr(I_POP_SAVE), MENU_KEY_CONVERT ),
+                    VLCModelSubInterface::ACTION_SAVE );
+
+    ADD_MENU_ENTRY( icon( RedesignIcons::MenuMediaInfo ),
+                    keyed( qtr(I_POP_INFO), MENU_KEY_MEDIA_INFO ),
+                    VLCModelSubInterface::ACTION_INFO );
+
+    menu->addSeparator();
+
+    ADD_MENU_ENTRY( icon( RedesignIcons::IconShowFolder ), qtr(I_POP_EXPLORE),
+                    VLCModelSubInterface::ACTION_EXPLORE );
+
+    ADD_MENU_ENTRY( icon( RedesignIcons::IconCopy ), qtr("Copy path"),
+                    VLCModelSubInterface::ACTION_COPYPATH );
+
+    const QIcon addIcon = icon( RedesignIcons::IconAdd );
+
+    ADD_MENU_ENTRY( icon( RedesignIcons::IconAddFolder ), qtr(I_POP_NEWFOLDER),
+                    VLCModelSubInterface::ACTION_CREATENODE )
+
+    ADD_MENU_ENTRY( QIcon(), qtr(I_POP_RENAMEFOLDER),
+                    VLCModelSubInterface::ACTION_RENAMENODE )
+
+    menu->addSeparator();
+    /* In PL or ML, allow to add a file/folder */
+    ADD_MENU_ENTRY( icon( RedesignIcons::MenuOpenFile ), qtr(I_PL_ADDF),
+                    VLCModelSubInterface::ACTION_ENQUEUEFILE )
+
+    ADD_MENU_ENTRY( icon( RedesignIcons::MenuOpenFolder ), qtr(I_PL_ADDDIR),
+                    VLCModelSubInterface::ACTION_ENQUEUEDIR )
+
+    ADD_MENU_ENTRY( addIcon, qtr(I_OP_ADVOP),
+                    VLCModelSubInterface::ACTION_ENQUEUEGENERIC )
+
+    ADD_MENU_ENTRY( QIcon(), qtr(I_PL_ADDPL),
+                    VLCModelSubInterface::ACTION_ADDTOPLAYLIST );
+
+    menu->addSeparator();
+    ADD_MENU_ENTRY( icon( RedesignIcons::MenuSavePlaylist ), qtr( I_PL_SAVE ),
+                    VLCModelSubInterface::ACTION_SAVETOPLAYLIST );
+
+    menu->addSeparator();
+
+    /* Item removal */
+
+    if ( model->isSupportedAction( VLCModelSubInterface::ACTION_REMOVE, index ) )
+    {
+        action = menu->addAction( icon( RedesignIcons::IconDelete ),
+                                  keyed( qtr(I_POP_DEL), "Del" ) );
+        container.action = VLCModelSubInterface::ACTION_REMOVE;
+        action->setData( QVariant::fromValue( container ) );
+        Theme::setDestructive( action );
+    }
+
+    ADD_MENU_ENTRY( icon( RedesignIcons::IconRemove ), qtr("Clear the playlist"),
+                    VLCModelSubInterface::ACTION_CLEAR );
+
+    menu->addSeparator();
+
+    /* Playlist sorting */
+    if ( model->isSupportedAction( VLCModelSubInterface::ACTION_SORT, index ) )
+    {
+        QMenu *sortingMenu = new QMenu( qtr( "Sort by" ), menu );
+        sortingMenu->setIcon( icon( RedesignIcons::IconSort ) );
+        /* Choose what columns to show in sorting menu, not sure if this should be configurable*/
+        QList<int> sortingColumns;
+        sortingColumns << COLUMN_TITLE << COLUMN_ARTIST << COLUMN_ALBUM << COLUMN_TRACK_NUMBER << COLUMN_URI << COLUMN_DISC_NUMBER;
+        container.action = VLCModelSubInterface::ACTION_SORT;
+        foreach( int Column, sortingColumns )
+        {
+            action = sortingMenu->addAction( qfu( psz_column_title( Column ) ) + " " + qtr("Ascending") );
+            container.column = model->columnFromMeta(Column) + 1;
+            action->setData( QVariant::fromValue( container ) );
+
+            action = sortingMenu->addAction( qfu( psz_column_title( Column ) ) + " " + qtr("Descending") );
+            container.column = -1 * (model->columnFromMeta(Column)+1);
+            action->setData( QVariant::fromValue( container ) );
+        }
+        menu->addMenu( sortingMenu );
+    }
+    if ( model->isSupportedAction( VLCModelSubInterface::ACTION_SHUFFLE, index ) )
+    {
+        ADD_MENU_ENTRY( icon( RedesignIcons::IconShuffle ),
+                        qtr("Shuffle playlist"),
+                    VLCModelSubInterface::ACTION_SHUFFLE );
+    }
 
 #undef ADD_MENU_ENTRY
 }
 
 void StandardPLPanel::popupAction( QAction *action )
 {
-    VLCModel *model = qobject_cast<VLCModel *>(currentView->model());
+    runModelAction( p_intf, this, qobject_cast<VLCModel *>(currentView->model()), action,
+                    currentView->selectionModel()->selectedRows(), popupIndex( currentView ) );
+}
+
+void StandardPLPanel::runModelAction( intf_thread_t *p_intf, QWidget *parent, VLCModel *model,
+                                      QAction *action, const QModelIndexList &list,
+                                      const QModelIndex &index )
+{
+    /* the menu's other entries (zoom, view mode) carry no container */
+    if( !action->data().canConvert<VLCModelSubInterface::actionsContainerType>() )
+        return;
     VLCModelSubInterface::actionsContainerType a =
             action->data().value<VLCModelSubInterface::actionsContainerType>();
-    QModelIndexList list = currentView->selectionModel()->selectedRows();
-    QModelIndex index = popupIndex( currentView );
     char *path = NULL;
     OpenDialog *dialog;
     QString temp;
@@ -333,6 +371,17 @@ void StandardPLPanel::popupAction( QAction *action )
         QDesktopServices::openUrl(
                     QUrl::fromLocalFile( temp ) );
         free( path );
+        break;
+
+    case VLCModelSubInterface::ACTION_COPYPATH:
+        /* locally handled only: a local file's path, else the URI */
+        temp = model->getURI( index );
+        if( temp.isEmpty() ) return;
+        path = vlc_uri2path( qtu( temp ) );
+        if( path != NULL )
+            temp = toNativeSeparators( qfu( path ) );
+        free( path );
+        QApplication::clipboard()->setText( temp );
         break;
 
     case VLCModelSubInterface::ACTION_STREAM:
@@ -391,7 +440,7 @@ void StandardPLPanel::popupAction( QAction *action )
         break;
 
     case VLCModelSubInterface::ACTION_ENQUEUEGENERIC:
-        dialog = OpenDialog::getInstance( this, p_intf, false, SELECT, true, true );
+        dialog = OpenDialog::getInstance( parent, p_intf, false, SELECT, true, true );
         dialog->showTab( OPEN_FILE_TAB );
         dialog->exec(); /* make it modal */
         a.uris = dialog->getMRLs( false );
@@ -469,6 +518,11 @@ void StandardPLPanel::search( const QString& searchText )
     QString name;
     bool can_search;
     p_selector->getCurrentItemInfos( &type, &can_search, &name );
+
+    /* the docked playlist's filter, already applied here */
+    PLModel *plModel = qobject_cast<PLModel *>( model );
+    if( plModel && plModel->mainFiltered( searchText ) )
+        return;
 
     if( type != SD_TYPE || !can_search )
     {
@@ -682,13 +736,22 @@ void StandardPLPanel::createTreeView()
     viewStack->addWidget( treeView );
 }
 
+/* zoom: points over the application's font, at most 3, and 5 pt at least */
 void StandardPLPanel::updateZoom( int i )
 {
-    QVariant fontdata = model->data( QModelIndex(), Qt::FontRole );
-    QFont font = fontdata.value<QFont>();
-    font.setPointSize( font.pointSize() + i );
-    if ( font.pointSize() < 5 - QApplication::font().pointSize() ) return;
-    if ( font.pointSize() > 3 + QApplication::font().pointSize() ) return;
+    const Theme *t = Theme::instance();
+    if( zoom + i > 3
+     || QFontInfo( QApplication::font() ).pixelSize() + t->pt( zoom + i ) < t->pt( 5 ) )
+        return;
+    zoom += i;
+    applyZoom();
+}
+
+/* in pixels, so the rows follow the screen's scale */
+void StandardPLPanel::applyZoom()
+{
+    QFont font = QApplication::font();
+    font.setPixelSize( QFontInfo( font ).pixelSize() + Theme::instance()->pt( zoom ) );
     model->setData( QModelIndex(), font, Qt::FontRole );
 }
 

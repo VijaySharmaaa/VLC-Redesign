@@ -119,8 +119,16 @@ void InputManager::setInput( input_thread_t *_p_input )
         {
             char *uri = input_item_GetURI( p_item );
 
-            int i_time = RecentsMRL::getInstance( p_intf )->time( qfu(uri) );
-            if( i_time > 0 && qfu( uri ) != lastURI &&
+            RecentsMRL *recents = RecentsMRL::getInstance( p_intf );
+            int i_time = recents->time( qfu(uri) );
+            /* a Continue watching card: the seek of qt-continue "always"
+             * (MainInterface::resumePlayback), for this input only */
+            if( recents->takeResume( qfu( uri ) ) )
+            {
+                if( i_time > 0 )
+                    var_SetInteger( p_input, "time", (int64_t)i_time * 1000 );
+            }
+            else if( i_time > 0 && qfu( uri ) != lastURI &&
                     !var_GetFloat( p_input, "run-time" ) &&
                     !var_GetFloat( p_input, "start-time" ) &&
                     !var_GetFloat( p_input, "stop-time" ) )
@@ -163,12 +171,15 @@ void InputManager::delInput()
     if( uri != NULL ) {
         float f_pos = var_GetFloat( p_input , "position" );
         int64_t i_time = -1;
+        const int64_t i_length = var_GetInteger( p_input, "length" );
 
-        if( f_pos >= 0.05f && f_pos <= 0.95f
-         && var_GetInteger( p_input, "length" ) >= 60 * CLOCK_FREQ )
+        if( f_pos > 0.95f )
+            i_time = RecentsMRL::Ended;   /* watched */
+        else if( f_pos >= 0.05f && i_length >= 60 * CLOCK_FREQ )
             i_time = var_GetInteger( p_input, "time");
 
-        RecentsMRL::getInstance( p_intf )->setTime( qfu(uri), i_time );
+        RecentsMRL::getInstance( p_intf )->setTime( qfu(uri), i_time, i_length,
+                                                    decodeArtURL( p_item ) );
         free(uri);
     }
 
@@ -196,6 +207,7 @@ void InputManager::delInput()
     emit nameChanged( "" );
     emit chapterChanged( 0 );
     emit titleChanged( 0 );
+    emit inputCanSeek( false );
     emit playingStatusChanged( END_S );
 
     emit teletextPossible( false );
@@ -267,7 +279,7 @@ void InputManager::customEvent( QEvent *event )
         break;
     case IMEvent::ItemEsChanged:
         UpdateTeletext();
-        // We don't do anything ES related. Why ?
+        emit esChanged();
         break;
     case IMEvent::ItemTeletextChanged:
         UpdateTeletext();
@@ -435,6 +447,14 @@ void InputManager::UpdatePosition()
     emit positionUpdated( f_pos, i_time, i_length / CLOCK_FREQ );
 }
 
+void InputManager::resendPosition()
+{
+    if( !hasInput() )
+        return;
+    UpdateNavigation();
+    UpdatePosition();
+}
+
 void InputManager::UpdateNavigation()
 {
     /* Update navigation status */
@@ -484,6 +504,9 @@ void InputManager::UpdateStatus()
     if( i_old_playing_status != state )
     {
         i_old_playing_status = state;
+        /* the demuxer sets can-seek after the input is set (its default is
+         * true): the state change to playing comes after it */
+        emit inputCanSeek( var_GetBool( p_input, "can-seek" ) );
         emit playingStatusChanged( state );
     }
 }
@@ -945,6 +968,8 @@ void InputManager::jumpBwd()
 
 void InputManager::setAtoB()
 {
+    if( !hasInput() )
+        return;
     if( !timeA )
     {
         timeA = var_GetInteger( p_mim->getInput(), "time"  );

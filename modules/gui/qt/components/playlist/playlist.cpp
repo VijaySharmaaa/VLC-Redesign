@@ -33,6 +33,7 @@
 #include "components/interface_widgets.hpp"       /* CoverArtLabel */
 
 #include "util/searchlineedit.hpp"
+#include "util/theme.hpp"
 
 #include "input_manager.hpp"                      /* art signal */
 #include "main_interface.hpp"                     /* DropEvent TODO remove this*/
@@ -126,6 +127,11 @@ PlaylistWidget::PlaylistWidget( intf_thread_t *_p_i, QWidget *_par )
              mainView, &StandardPLPanel::search );
     connect( searchEdit, &SearchLineEdit::searchDelayedChanged,
              mainView, &StandardPLPanel::searchDelayed );
+    /* the docked playlist's filter, while this shows the main playlist */
+    connect( model, &PLModel::searchChanged, searchEdit, [this, model]( const QString &text ) {
+        if( searchEdit->text() != text && model->itemId( QModelIndex() ) == THEPL->p_playing->i_id )
+            searchEdit->setText( text );
+    } );
 
     connect( mainView, &StandardPLPanel::viewChanged,
              this, &PlaylistWidget::changeView );
@@ -134,6 +140,8 @@ PlaylistWidget::PlaylistWidget( intf_thread_t *_p_i, QWidget *_par )
     connect( selector, &PLSelector::categoryActivated,
              mainView, QOverload<playlist_item_t *, bool>::of(&StandardPLPanel::setRootItem), Qt::DirectConnection );
     mainView->setRootItem( p_root, false );
+    /* a filter typed in the docked playlist before this opened */
+    searchEdit->setText( PLModel::mainSearch() );
     connect( selector, &PLSelector::SDCategorySelected, mainView, &StandardPLPanel::setWaiting );
 
     /* */
@@ -184,6 +192,12 @@ void PlaylistWidget::dropEvent( QDropEvent *event )
     if( p_intf->p_sys->p_mi )
         p_intf->p_sys->p_mi->dropEventPlay( event, false,
                 (selector->getCurrentItemCategory() == IS_PL) );
+}
+
+void PlaylistWidget::enqueueDrop( intf_thread_t *p_intf, QDropEvent *event )
+{
+    if( p_intf->p_sys->p_mi )
+        p_intf->p_sys->p_mi->dropEventPlay( event, false, true );
 }
 void PlaylistWidget::dragEnterEvent( QDragEnterEvent *event )
 {
@@ -376,11 +390,12 @@ void LocationButton::paintEvent ( QPaintEvent * )
     {
         p.save();
         p.setRenderHint( QPainter::Antialiasing, true );
-        QColor c = palette().color( QPalette::Highlight );
-        p.setPen( c );
-        p.setBrush( c.lighter( 150 ) );
-        p.setOpacity( 0.2 );
-        p.drawRoundedRect( option.rect.adjusted( 0, 2, 0, -2 ), 5, 5 );
+        const Theme *theme = Theme::instance();
+        p.setPen( Qt::NoPen );
+        p.setBrush( theme->ink( RedesignTokens::InkAlpha::HoverFill ) );
+        const int inset = theme->px( RedesignTokens::Playlist::LocationHoverInsetY );
+        p.drawRoundedRect( option.rect.adjusted( 0, inset, 0, -inset ),
+                           theme->metric( Theme::RadiusSm ), theme->metric( Theme::RadiusSm ) );
         p.restore();
     }
 

@@ -33,26 +33,20 @@
 #include "util/timetooltip.hpp"
 #include "adapters/seekpoints.hpp"
 #include "input_manager.hpp"
-#include "imagehelper.hpp"
 #include "customwidgets.hpp"
+#include "util/theme.hpp"
 #include <vlc_actions.h>
 
 #include <QPaintEvent>
 #include <QPainter>
-#include <QBitmap>
 #include <QStyleOptionSlider>
 #include <QLinearGradient>
 #include <QTimer>
-#include <QRadialGradient>
-#include <QLinearGradient>
 #include <QSize>
-#include <QPalette>
 #include <QColor>
 #include <QPoint>
 #include <QPropertyAnimation>
 #include <QApplication>
-#include <QDebug>
-#include <QScreen>
 #include <QSequentialAnimationGroup>
 
 namespace {
@@ -60,9 +54,6 @@ namespace {
     int const MAX_SLIDER_VALUE = 10000;
 
     int const CHAPTER_SPOT_SIZE = 3;
-
-    int const FADE_DURATION = 300;
-    int const FADEOUT_DELAY = 2000;
 }
 
 SeekSlider::SeekSlider( intf_thread_t *p_intf, Qt::Orientation q, QWidget *_parent, bool _static )
@@ -70,43 +61,13 @@ SeekSlider::SeekSlider( intf_thread_t *p_intf, Qt::Orientation q, QWidget *_pare
 {
     isSliding = false;
     isJumping = false;
+    b_refocus = false;
     f_buffering = 0.0;
-    mHandleOpacity = 1.0;
     mLoading = 0.0;
     chapters = NULL;
-    mHandleLength = -1;
+    inputLength = 0;
     b_seekable = true;
     alternativeStyle = NULL;
-
-    // prepare some static colors
-    QPalette p = palette();
-    QColor background = p.color( QPalette::Active, QPalette::Window );
-    tickpointForeground = p.color( QPalette::Active, QPalette::WindowText );
-    tickpointForeground.setHsv( tickpointForeground.hue(),
-            ( background.saturation() + tickpointForeground.saturation() ) / 2,
-            ( background.value() + tickpointForeground.value() ) / 2 );
-
-    // set the background color and gradient
-    QColor backgroundBase( p.window().color() );
-    backgroundGradient.setColorAt( 0.0, backgroundBase.darker( 140 ) );
-    backgroundGradient.setColorAt( 1.0, backgroundBase );
-
-    // set the foreground color and gradient
-    QColor foregroundBase( 50, 156, 255 );
-    foregroundGradient.setColorAt( 0.0,  foregroundBase );
-    foregroundGradient.setColorAt( 1.0,  foregroundBase.darker( 140 ) );
-
-    // prepare the handle's gradient
-    handleGradient.setColorAt( 0.0, p.window().color().lighter( 120 ) );
-    handleGradient.setColorAt( 0.9, p.window().color().darker( 120 ) );
-
-    // prepare the handle's shadow gradient
-    QColor shadowBase = p.shadow().color();
-    if( shadowBase.lightness() > 100 )
-        shadowBase = QColor( 60, 60, 60 ); // Palette's shadow is too bright
-    shadowDark = shadowBase.darker( 150 );
-    shadowLight = shadowBase.lighter( 180 );
-    shadowLight.setAlpha( 50 );
 
     /* Timer used to fire intermediate updatePos() when sliding */
     seekLimitTimer = new QTimer( this );
@@ -118,14 +79,20 @@ SeekSlider::SeekSlider( intf_thread_t *p_intf, Qt::Orientation q, QWidget *_pare
 
     /* Properties */
     setRange( MIN_SLIDER_VALUE, MAX_SLIDER_VALUE );
-    setSingleStep( 2 );
-    setPageStep( 10 );
+    /* keys on the focused bar: 1 % and 10 %, as the mini player's bar */
+    setSingleStep( MAX_SLIDER_VALUE / 100 );
+    setPageStep( MAX_SLIDER_VALUE / 10 );
     setMouseTracking( true );
     setTracking( true );
-    setFocusPolicy( Qt::NoFocus );
+    /* DESIGN_SPEC 11: a Tab stop; Tab only, so a click leaves the arrow
+     * keys to the player's hotkeys */
+    setFocusPolicy( Qt::TabFocus );
+    setAccessibleName( qtr( "Seek" ) );
 
-    /* Use the new/classic style */
-    setMinimumHeight( 18 );
+    /* Use the new/classic style. High enough for the hovered knob and its
+     * halo (DESIGN_SPEC 3); the style's handle length follows the height. */
+    const Theme *t = Theme::instance();
+    setMinimumHeight( t->metric( Theme::SeekKnobHover ) + 2 * t->px( RedesignTokens::Deck::KnobHalo ) );
     if( !b_classic )
     {
         alternativeStyle = new SeekStyle;
@@ -134,20 +101,13 @@ SeekSlider::SeekSlider( intf_thread_t *p_intf, Qt::Orientation q, QWidget *_pare
 
     /* Init to 0 */
     setPosition( -1.0, 0, 0 );
-    secstotimestr( psz_length, 0 );
 
-    animHandle = new QPropertyAnimation( this, "handleOpacity", this );
-    animHandle->setDuration( FADE_DURATION );
-    animHandle->setStartValue( 0.0 );
-    animHandle->setEndValue( 1.0 );
-
+    /* durations are set in startAnimLoading(), where reduced motion is read */
     QPropertyAnimation *animLoadingIn = new QPropertyAnimation( this, "loadingProperty", this );
-    animLoadingIn->setDuration( 2000 );
     animLoadingIn->setStartValue( 0.0 );
     animLoadingIn->setEndValue( 1.0 );
     animLoadingIn->setEasingCurve( QEasingCurve::OutBounce );
     QPropertyAnimation *animLoadingOut = new QPropertyAnimation( this, "loadingProperty", this );
-    animLoadingOut->setDuration( 2000 );
     animLoadingOut->setStartValue( 1.0 );
     animLoadingOut->setEndValue( 0.0 );
     animLoadingOut->setEasingCurve( QEasingCurve::OutBounce );
@@ -156,23 +116,35 @@ SeekSlider::SeekSlider( intf_thread_t *p_intf, Qt::Orientation q, QWidget *_pare
     animLoading->addAnimation( animLoadingIn );
     animLoading->addAnimation( animLoadingOut );
     animLoading->setLoopCount( -1 );
-
-    hideHandleTimer = new QTimer( this );
-    hideHandleTimer->setSingleShot( true );
-    hideHandleTimer->setInterval( FADEOUT_DELAY );
+    /* Windows animations turned off while it bounces: it stops at the next turn */
+    connect( animLoading, &QAbstractAnimation::currentLoopChanged, this, [this]() {
+        if( Theme::instance()->duration( Theme::SeekLoading ) == 0 )
+        {
+            animLoading->stop();
+            mLoading = 0.0;
+            update();
+        }
+    } );
 
     startAnimLoadingTimer = new QTimer( this );
     startAnimLoadingTimer->setSingleShot( true );
-    startAnimLoadingTimer->setInterval( 500 );
+    startAnimLoadingTimer->setInterval( RedesignTokens::Motion::SeekLoadingDelay );
 
     connect( MainInputManager::getInstance(), &MainInputManager::inputChanged, this, &SeekSlider::inputUpdated );
     connect( this, &SeekSlider::sliderMoved, this, &SeekSlider::startSeekTimer );
+    /* keys: sliderPosition holds the new value already */
+    connect( this, &QAbstractSlider::actionTriggered, this, [this]( int action ) {
+        if( action != SliderMove )
+            emit sliderDragged( sliderPosition() / static_cast<float>( maximum() ) );
+    } );
     connect( seekLimitTimer, &QTimer::timeout, this, &SeekSlider::updatePos );
-    connect( hideHandleTimer, &QTimer::timeout, this, &SeekSlider::hideHandle );
     connect( startAnimLoadingTimer, &QTimer::timeout, this, &SeekSlider::startAnimLoading );
     mTimeTooltip->installEventFilter( this );
 
     connect(&wheelEventConverter, &WheelToVLCConverter::vlcWheelKey, this, [this](int vlcButton){
+        /* idle or live: no length to step through */
+        if( inputLength <= 0 )
+            return;
         vlc_tick_t i_size = var_InheritInteger( this->p_intf->obj.libvlc, "short-jump-size" );
         int i_mode = var_InheritInteger( this->p_intf->obj.libvlc, "hotkeys-x-wheel-mode" );
 
@@ -222,22 +194,41 @@ void SeekSlider::setChapters( SeekPoints *chapters_ )
  * \brief Main public method, superseeding setValue. Disabling the slider when neeeded
  *
  * \param pos Position, between 0 and 1. -1 disables the slider
- * \param time Elapsed time. Unused
+ * \param time Elapsed time, in microseconds
  * \param legnth Duration time.
  ***/
 void SeekSlider::setPosition( float pos, int64_t time, int length )
 {
-    VLC_UNUSED(time);
+    /* screen readers: the time, not the raw 0..10000 value (only on a new
+     * second, each change is an accessibility event) */
+    const QString where = positionText( pos, time, length, qtr( "%1 of %2" ) );
+    if( where != accessibleDescription() )
+        setAccessibleDescription( where );
+
     if( pos == -1.0  || ! b_seekable )
     {
+        /* between inputs too: Qt would hand the focus to the next Tab stop
+         * (Pause) without its ring, and the arrows walk the deck; the window
+         * keeps the keys until the bar is back */
+        if( hasFocus() )
+        {
+            b_refocus = true;
+            window()->setFocus();
+        }
         setEnabled( false );
         mTimeTooltip->hide();
         isSliding = false;
         setValue( 0 );
         return;
     }
-    else
+    else if( !isEnabled() )
+    {
         setEnabled( true );
+        QWidget *fw = window()->focusWidget();
+        if( b_refocus && ( !fw || fw == window() ) && isVisible() )
+            setFocus( Qt::TabFocusReason );
+        b_refocus = false;
+    }
 
     if( !isSliding )
     {
@@ -397,7 +388,7 @@ void SeekSlider::mouseMoveEvent( QMouseEvent *event )
 
         QString chapterLabel;
 
-        if ( orientation() == Qt::Horizontal ) /* TODO: vertical */
+        if ( chapters && orientation() == Qt::Horizontal ) /* TODO: vertical */
         {
             QList<SeekPoint> points = chapters->getPoints();
             int i_selected = -1;
@@ -421,8 +412,8 @@ void SeekSlider::mouseMoveEvent( QMouseEvent *event )
         QPoint target( pos.x() - ( event->x() - posX ),
                 QWidget::mapToGlobal( QPoint( 0, 0 ) ).y() );
         if( likely( size().width() > handleLength() ) ) {
-            secstotimestr( psz_length, getValuePercentageFromXPos( event->x() ) * inputLength );
-            mTimeTooltip->setTip( target, psz_length, chapterLabel );
+            mTimeTooltip->setTip( target, timeString( getValuePercentageFromXPos( event->x() ) * inputLength ),
+                                  chapterLabel );
         }
     }
     event->accept();
@@ -442,17 +433,7 @@ void SeekSlider::enterEvent( QEnterEvent * )
 void SeekSlider::enterEvent( QEvent * )
 #endif
 {
-    /* Cancel the fade-out timer */
-    hideHandleTimer->stop();
-    /* Only start the fade-in if needed */
-    if( isEnabled() && animHandle->direction() != QAbstractAnimation::Forward )
-    {
-        /* If pause is called while not running Qt will complain */
-        if( animHandle->state() == QAbstractAnimation::Running )
-            animHandle->pause();
-        animHandle->setDirection( QAbstractAnimation::Forward );
-        animHandle->start();
-    }
+    update(); /* the track and the knob grow on hover */
     /* Don't show the tooltip if the slider is disabled or a menu is open */
     if( isEnabled() && inputLength > 0 && !qApp->activePopupWidget() )
         mTimeTooltip->show();
@@ -460,7 +441,7 @@ void SeekSlider::enterEvent( QEvent * )
 
 void SeekSlider::leaveEvent( QEvent * )
 {
-    hideHandleTimer->start();
+    update();
     /* Hide the tooltip
        - if the mouse leave the slider rect (Note: it can still be
          over the tooltip!)
@@ -483,9 +464,6 @@ void SeekSlider::paintEvent( QPaintEvent *ev )
         else
             option.buffering = 0.0;
         option.length = inputLength;
-        option.animate = ( animHandle->state() == QAbstractAnimation::Running
-                           || hideHandleTimer->isActive() );
-        option.animationopacity = mHandleOpacity;
         option.animationloading = mLoading;
         option.sliderPosition = sliderPosition();
         option.sliderValue = value();
@@ -494,10 +472,17 @@ void SeekSlider::paintEvent( QPaintEvent *ev )
         if ( chapters ) foreach( const SeekPoint &point, chapters->getPoints() )
             option.points << point.time;
         QPainter painter( this );
-        style()->drawComplexControl( QStyle::CC_Slider, &option, &painter, this );
+        /* Not style(): with an application stylesheet that is a QStyleSheetStyle,
+         * which forwards a copy sliced to QStyleOptionSlider and loses our fields. */
+        alternativeStyle->drawComplexControl( QStyle::CC_Slider, &option, &painter, this );
     }
     else
         QSlider::paintEvent( ev );
+    if( Theme::showsFocus( this ) )
+    {
+        QPainter painter( this );
+        Theme::paintFocusRing( &painter, rect(), Theme::instance()->metric( Theme::RadiusSm ) );
+    }
 }
 
 void SeekSlider::hideEvent( QHideEvent * )
@@ -533,25 +518,13 @@ QSize SeekSlider::sizeHint() const
 {
     if ( b_classic )
         return QSlider::sizeHint();
-    return ( orientation() == Qt::Horizontal ) ? QSize( 100, 18 )
-                                               : QSize( 18, 100 );
-}
-
-qreal SeekSlider::handleOpacity() const
-{
-    return mHandleOpacity;
+    return ( orientation() == Qt::Horizontal ) ? QSize( 100, minimumHeight() )
+                                               : QSize( minimumHeight(), 100 );
 }
 
 qreal SeekSlider::loading() const
 {
     return mLoading;
-}
-
-void SeekSlider::setHandleOpacity(qreal opacity)
-{
-    mHandleOpacity = opacity;
-    /* Request a new paintevent */
-    update();
 }
 
 void SeekSlider::setLoading(qreal loading)
@@ -563,14 +536,11 @@ void SeekSlider::setLoading(qreal loading)
 
 inline int SeekSlider::handleLength()
 {
-    if ( mHandleLength > 0 )
-        return mHandleLength;
-
-    /* Ask for the length of the handle to the underlying style */
+    /* Ask for the length of the handle to the underlying style: not
+     * cached, it follows the height, which a screen's scale changes */
     QStyleOptionSlider option;
     initStyleOption( &option );
-    mHandleLength = style()->pixelMetric( QStyle::PM_SliderLength, &option );
-    return mHandleLength;
+    return style()->pixelMetric( QStyle::PM_SliderLength, &option );
 }
 
 inline int SeekSlider::getValueFromXPos( int posX )
@@ -588,18 +558,14 @@ inline float SeekSlider::getValuePercentageFromXPos( int posX )
     return getValueFromXPos( posX ) / static_cast<float>( maximum() );
 }
 
-void SeekSlider::hideHandle()
-{
-    /* If pause is called while not running Qt will complain */
-    if( animHandle->state() == QAbstractAnimation::Running )
-        animHandle->pause();
-    /* Play the animation backward */
-    animHandle->setDirection( QAbstractAnimation::Backward );
-    animHandle->start();
-}
-
 void SeekSlider::startAnimLoading()
 {
+    /* reduced motion: an endless bounce is motion, the disabled bar says enough */
+    const int ms = Theme::instance()->duration( Theme::SeekLoading );
+    if( ms == 0 )
+        return;
+    for( int i = 0; i < animLoading->animationCount(); i++ )
+        static_cast<QPropertyAnimation *>( animLoading->animationAt( i ) )->setDuration( ms );
     animLoading->start();
 }
 
@@ -607,99 +573,43 @@ void SeekSlider::startAnimLoading()
     - Mark Kretschmann
     - Gábor Lehel
    */
-#define WLENGTH   85  // px
-#define WHEIGHT   26  // px
-#define PADDINGL  6   // px
-#define PADDINGR  6   // px
 #define SOUNDMIN  0   // %
 
+/* DESIGN_SPEC 3: a flat 140 px track, 4 px high, a 1 px tick at 100 %, the
+ * fill in the accent and in the boost colour above 100 %; the level as
+ * text on the right. The maximum is qt-max-volume; a wheel step is the
+ * volume hotkeys' (volume-step), whatever the maximum. */
 SoundSlider::SoundSlider( QWidget *_parent, float _i_step,
                           char *psz_colors, int max )
                         : QAbstractSlider( _parent )
 {
-    f_step = (float)(_i_step * 10000)
-           / (float)((max - SOUNDMIN) * AOUT_VOLUME_DEFAULT);
+    f_step = _i_step * 100.f / AOUT_VOLUME_DEFAULT;
+    i_level = SOUNDMIN;
     setRange( SOUNDMIN, max);
+    setSingleStep( qMax( 1, qRound( f_step ) ) );
     setMouseTracking( true );
     isSliding = false;
     b_mouseOutside = true;
     b_isMuted = false;
 
-    setFixedSize( WLENGTH, WHEIGHT );
+    const Theme *t = Theme::instance();
+    setFixedSize( t->metric( Theme::VolumeW ) + t->px( RedesignTokens::Deck::VolumeLabelW ),
+                  t->px( RedesignTokens::Deck::VolumeH ) );
 
-    pixOutside = ImageHelper::loadSvgToPixmap(":/toolbar/volslide-outside.svg", width(), height() );
-
-    const QPixmap temp = ImageHelper::loadSvgToPixmap(":/toolbar/volslide-inside.svg", width(), height() );
-    const QBitmap mask( temp.createHeuristicMask() );
-
-    pixGradient = QPixmap( pixOutside.size() );
-    pixGradient2 = QPixmap( pixOutside.size() );
-    dark = isDarkPaletteEnabled(nullptr);
-
-#if HAS_QT56
-    pixGradient.setDevicePixelRatio(QApplication::primaryScreen()->devicePixelRatio());
-    pixGradient2.setDevicePixelRatio(QApplication::primaryScreen()->devicePixelRatio());
-#endif
-
-    /* Gradient building from the preferences */
-    QLinearGradient gradient( PADDINGL, 2, width() - PADDINGR, 2 );
-    QLinearGradient gradient2( PADDINGL, 2, width()- PADDINGR, 2 );
-
-    QStringList colorList = qfu( psz_colors ).split( ";" );
+    /* A qt-slider-colours the user changed wins over the theme's accent */
+    module_config_t *p_colors = config_FindConfig( "qt-slider-colours" );
+    if( psz_colors && !( p_colors && p_colors->orig.psz
+                         && !strcmp( psz_colors, p_colors->orig.psz ) ) )
+    {
+        colorList = qfu( psz_colors ).split( ";" );
+        /* Fill with 255 if the list is too short */
+        while( colorList.count() < 12 )
+            colorList.append( "255" );
+    }
     free( psz_colors );
 
-    /* Fill with 255 if the list is too short */
-    if( colorList.count() < 12 )
-        for( int i = colorList.count(); i < 12; i++)
-            colorList.append( "255" );
-
-    background = palette().color( QPalette::Active, QPalette::Window );
-    foreground = palette().color( QPalette::Active, QPalette::WindowText );
-    foreground.setHsv( foreground.hue(),
-                    ( background.saturation() + foreground.saturation() ) / 2,
-                    ( background.value() + foreground.value() ) / 2 );
-
-    textfont.setPointSize( 7 );
-    textrect.setRect( 0, 0, 34, 15 );
-
-    /* Regular colors */
-#define c(i) colorList.at(i).toInt()
-#define add_color(gradient, range, c1, c2, c3) \
-    gradient.setColorAt( range, QColor( c(c1), c(c2), c(c3) ) );
-
-    /* Desaturated colors */
-#define desaturate(c) c->setHsvF( c->hueF(), 0.2 , 0.5, 1.0 )
-#define add_desaturated_color(gradient, range, c1, c2, c3) \
-    foo = new QColor( c(c1), c(c2), c(c3) );\
-    desaturate( foo ); gradient.setColorAt( range, *foo );\
-    delete foo;
-
-    /* combine the two helpers */
-#define add_colors( gradient1, gradient2, range, c1, c2, c3 )\
-    add_color( gradient1, range, c1, c2, c3 ); \
-    add_desaturated_color( gradient2, range, c1, c2, c3 );
-
-    float f_mid_point = ( 100.0 / maximum() );
-    QColor * foo;
-    add_colors( gradient, gradient2, 0.0, 0, 1, 2 );
-    add_colors( gradient, gradient2, f_mid_point - 0.05, 3, 4, 5 );
-    add_colors( gradient, gradient2, f_mid_point + 0.05, 6, 7, 8 );
-    add_colors( gradient, gradient2, 1.0, 9, 10, 11 );
-
-    painter.begin( &pixGradient );
-    painter.setPen( Qt::NoPen );
-    painter.setBrush( gradient );
-    painter.drawRect( pixGradient.rect() );
-    painter.end();
-
-    painter.begin( &pixGradient2 );
-    painter.setPen( Qt::NoPen );
-    painter.setBrush( gradient2 );
-    painter.drawRect( pixGradient2.rect() );
-    painter.end();
-
-    pixGradient.setMask( mask );
-    pixGradient2.setMask( mask );
+    connect( Theme::instance(), &Theme::changed, this,
+             static_cast<void (QWidget::*)()>( &QWidget::update ) );
 
     connect(&wheelEventConverter, &WheelToVLCConverter::vlcWheelKey, this, [this](int vlcButton){
         int newvalue = 0;
@@ -707,11 +617,11 @@ SoundSlider::SoundSlider( QWidget *_parent, float _i_step,
         switch (vlcButton & 0x00FF0000) {
         case KEY_MOUSEWHEELDOWN:
         case KEY_MOUSEWHEELLEFT:
-            newvalue = value() - f_step;
+            newvalue = value() - qRound( f_step );
             break;
         case KEY_MOUSEWHEELUP:
         case KEY_MOUSEWHEELRIGHT:
-            newvalue = value() + f_step;
+            newvalue = value() + qRound( f_step );
             break;
         default:
             return;
@@ -720,6 +630,48 @@ SoundSlider::SoundSlider( QWidget *_parent, float _i_step,
         setValue( __MIN( __MAX( minimum(), newvalue ), maximum() ) );
         emit sliderMoved( value() );
     });
+}
+
+QRect SoundSlider::trackRect() const
+{
+    const int h = Theme::instance()->metric( Theme::SeekTrack );
+    return QRect( 0, ( height() - h ) / 2, Theme::instance()->metric( Theme::VolumeW ), h );
+}
+
+QBrush SoundSlider::fillBrush() const
+{
+    const Theme *theme = Theme::instance();
+    if( colorList.isEmpty() )
+    {
+        if( b_isMuted )
+            return theme->ink( RedesignTokens::InkAlpha::ToggleOff );
+        if( value() <= 100 )
+            return theme->color( Theme::AccentFill );
+        /* DESIGN_SPEC 3: only the part above 100 % (the tick) is the boost */
+        const QRect track = trackRect();
+        QLinearGradient gradient( track.left(), 0, track.left() + track.width(), 0 );
+        const qreal tick = 100.0 / maximum();
+        gradient.setColorAt( tick, theme->color( Theme::AccentFill ) );
+        gradient.setColorAt( qMin( 1.0, tick + 1.0 / track.width() ), theme->color( Theme::VolumeBoost ) );
+        return gradient;
+    }
+
+    /* qt-slider-colours: four stops, the middle pair around 100 % */
+    const QRect track = trackRect();
+    QLinearGradient gradient( track.left(), 0, track.right(), 0 );
+    const qreal f_mid_point = 100.0 / maximum();
+    const qreal stops[] = { 0.0, qBound( 0.0, f_mid_point - 0.05, 1.0 ),
+                            qBound( 0.0, f_mid_point + 0.05, 1.0 ), 1.0 };
+#define c(i) colorList.at(i).toInt()
+    for( int i = 0; i < 4; i++ )
+    {
+        QColor color( c( 3 * i ), c( 3 * i + 1 ), c( 3 * i + 2 ) );
+        if( b_isMuted )  /* desaturated */
+            color.setHsvF( color.hueF(), 0.2, 0.5, 1.0 );
+        gradient.setColorAt( stops[i], color );
+    }
+#undef c
+    return gradient;
 }
 
 void SoundSlider::wheelEvent( QWheelEvent *event )
@@ -766,10 +718,12 @@ void SoundSlider::mouseMoveEvent( QMouseEvent *event )
     if ( isSliding && ( event->buttons() & ~Qt::RightButton ) == Qt::NoButton )
         processReleasedButton();
 
+    const QRect track = trackRect();
     if( isSliding )
     {
-        QRect rect( PADDINGL - 15,    -1,
-                    width() - PADDINGR + 15 * 2 , width() + 5 );
+        /* dragging far away from the track restores the old level */
+        const int slop = Theme::instance()->px( RedesignTokens::Deck::VolumeDragSlop );
+        QRect rect( track.left() - slop, -slop, track.width() + 2 * slop, height() + 2 * slop );
         if( !rect.contains( event->pos() ) )
         { /* We are outside */
             if ( !b_mouseOutside )
@@ -785,15 +739,16 @@ void SoundSlider::mouseMoveEvent( QMouseEvent *event )
     }
     else
     {
-        int i = ( ( event->x() - PADDINGL ) * maximum() ) / ( width() - ( PADDINGR + PADDINGL ) );
+        int i = ( ( event->x() - track.left() ) * maximum() ) / track.width();
         i = __MIN( __MAX( 0, i ), maximum() );
-        setToolTip( QString("%1  %" ).arg( i ) );
+        setToolTip( qtr( "%1%" ).arg( i ) );
     }
 }
 
 void SoundSlider::changeValue( int x )
 {
-    setValue( ( ( x - PADDINGL ) * maximum() ) / ( width() - ( PADDINGR + PADDINGL ) ) );
+    const QRect track = trackRect();
+    setValue( ( ( x - track.left() ) * maximum() + track.width() / 2 ) / track.width() );
 }
 
 void SoundSlider::setMuted( bool m )
@@ -802,31 +757,52 @@ void SoundSlider::setMuted( bool m )
     update();
 }
 
+void SoundSlider::setLevel( int level )
+{
+    setValue( level );
+    i_level = level;
+    update();
+}
+
+void SoundSlider::sliderChange( SliderChange change )
+{
+    if( change == SliderValueChange )
+        i_level = value();
+    QAbstractSlider::sliderChange( change );
+}
+
 void SoundSlider::paintEvent( QPaintEvent *e )
 {
-    QPixmap *paintGradient;
-    if (b_isMuted)
-        paintGradient = &this->pixGradient2;
-    else
-        paintGradient = &this->pixGradient;
+    const Theme *theme = Theme::instance();
+    const QRect track = trackRect();
+    const qreal radius = track.height() / 2.;
+    QPainter painter( this );
+    painter.setRenderHint( QPainter::Antialiasing );
+    painter.setPen( Qt::NoPen );
 
-    painter.begin( this );
+    painter.setBrush( theme->ink( RedesignTokens::InkAlpha::Track ) );
+    painter.drawRoundedRect( track, radius, radius );
+    /* + max/2 rounds to the nearest pixel for any qt-max-volume */
+    const int fill = ( track.width() * value() + maximum() / 2 ) / maximum();
+    if( fill > 0 )
+    {
+        painter.setBrush( fillBrush() );
+        painter.drawRoundedRect( QRect( track.left(), track.top(), fill, track.height() ), radius, radius );
+    }
+    if( maximum() > 100 )
+    {
+        const int tickH = theme->px( RedesignTokens::Deck::VolumeTickH );
+        painter.fillRect( QRect( track.left() + track.width() * 100 / maximum(), ( height() - tickH ) / 2,
+                                 RedesignTokens::Size::Hairline, tickH ),
+                          theme->ink( RedesignTokens::InkAlpha::VolumeTick ) );
+    }
+    if( Theme::showsFocus( this ) )
+        Theme::paintFocusRing( &painter, rect(), theme->metric( Theme::RadiusSm ) );
 
-    float f_scale = paintGradient->width() / float( width() );
-    const int offsetDst = int( ( ( width() - ( PADDINGR + PADDINGL ) ) * value() + 100 ) / maximum() ) + PADDINGL;
-    const int offsetSrc = int( ( ( paintGradient->width() - ( PADDINGR + PADDINGL ) * f_scale ) * value() + 100 ) / maximum() + PADDINGL * f_scale );
-
-    painter.drawPixmap( 0, 0, offsetDst, height(), *paintGradient, 0, 0, offsetSrc, paintGradient->height() );
-    painter.drawPixmap( 0, 0, width(), height(), pixOutside, 0, 0,  pixOutside.width(), pixOutside.height() );
-
-    if (dark)
-        painter.setPen(Qt::white);
-    else
-        painter.setPen(foreground);
-    painter.setFont( textfont );
-    painter.drawText( textrect, Qt::AlignRight | Qt::AlignVCenter,
-                      QString::number( value() ) + '%' );
-
-    painter.end();
+    painter.setPen( theme->color( Theme::Text2 ) );
+    painter.setFont( theme->font( Theme::Meta ) );
+    painter.drawText( QRect( track.right() + 1, -theme->textNudge( painter.font() ),
+                             width() - track.right() - 1, height() ),
+                      Qt::AlignRight | Qt::AlignVCenter, qtr( "%1%" ).arg( i_level ) );
     e->accept();
 }

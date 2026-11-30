@@ -31,6 +31,18 @@
 #include <QMenu>
 #include <QVector>
 
+/* Keys of the menu entries that other widgets name in their tooltips;
+ * hotkeyText() takes them as they are */
+#define MENU_KEY_OPEN_FILE   "Ctrl+O"
+#define MENU_KEY_OPEN_MEDIA  "Ctrl+Shift+O"
+#define MENU_KEY_OPEN_FOLDER "Ctrl+F"
+#define MENU_KEY_PREFERENCES "Ctrl+P"
+#define MENU_KEY_EFFECTS     "Ctrl+E"
+#define MENU_KEY_MEDIA_INFO  "Ctrl+I"
+#define MENU_KEY_CONVERT     "Ctrl+R"
+#define MENU_KEY_PLAYLIST    N_( "Ctrl+L" )  /* translated: qtr() it */
+#define MENU_KEY_ATOB        "key-atob"      /* the A->B loop's hotkey (qt.cpp) */
+
 class MenuItemData : public QObject
 {
     Q_OBJECT
@@ -97,6 +109,10 @@ public:
     static QMenu *rendererMenu;
     static QActionGroup *rendererGroup;
 
+    /* one checkable action per choice of the variable; the deck's tracks
+     * popover lists and triggers them too */
+    static int CreateChoicesMenu( QMenu *,const char *, vlc_object_t * );
+
 private:
     /* All main Menus */
     static QMenu *FileMenu( intf_thread_t *, QWidget *, MainInterface * mi = NULL );
@@ -149,7 +165,6 @@ private:
                                   vlc_value_t, int, bool c = false );
     static void UpdateItem( intf_thread_t *, QMenu *, const char *,
                             vlc_object_t *, bool );
-    static int CreateChoicesMenu( QMenu *,const char *, vlc_object_t * );
     static void EnableStaticEntries( QMenu *, bool );
 
     /* recentMRL menu */

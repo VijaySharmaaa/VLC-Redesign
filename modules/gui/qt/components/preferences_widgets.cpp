@@ -166,6 +166,9 @@ InterfacePreviewWidget::InterfacePreviewWidget ( QWidget *parent ) : QLabel( par
 {
     setGeometry( 0, 0, 128, 100 );
     setSizePolicy( QSizePolicy::Fixed, QSizePolicy::Fixed );
+    /* a panel behind the sample screenshot, from the application palette */
+    setBackgroundRole( QPalette::AlternateBase );
+    setAutoFillBackground( true );
 }
 
 void InterfacePreviewWidget::setNormalPreview( bool b_minimal )
@@ -632,6 +635,11 @@ void ModuleListConfigControl::checkbox_lists( module_t *p_parser )
     const char *help = module_get_help( p_parser );
     const char *module_name = module_GetLongName( p_parser );
     const char *module_shortcut = module_get_object( p_parser );
+
+    /* the interface's own spectrum tap (qt.cpp): the audio mode puts it on,
+     * never the user */
+    if( !strcmp( module_shortcut, "qt" ) && module_provides( p_parser, "audio filter" ) )
+        return;
 
     if ( !strcmp(module_name, "AMD VQ Enhancer"))
         module_shortcut = "amf_vqenhancer";
@@ -1120,6 +1128,21 @@ void FloatRangeConfigControl::finish()
 /**********************************************************************
  * Key selector widget
  **********************************************************************/
+/* Screen readers: a hotkey cell names its column ("Desktop level hotkey"),
+ * and an empty one says so */
+class HotkeyItem : public QTreeWidgetItem
+{
+public:
+    QVariant data( int column, int role ) const Q_DECL_OVERRIDE
+    {
+        if( role != Qt::AccessibleTextRole || column == 0 /* the action */ || !treeWidget() )
+            return QTreeWidgetItem::data( column, role );
+        const QString keys = text( column );
+        return qtr( "%1: %2" ).arg( treeWidget()->headerItem()->toolTip( column ),
+                                    keys.isEmpty() ? qtr( "None" ) : keys );
+    }
+};
+
 KeySelectorControl::KeySelectorControl( vlc_object_t *_p_this,
                                       module_config_t *_p_item, QWidget *p ) :
                                 ConfigControl( _p_this, _p_item )
@@ -1148,9 +1171,13 @@ KeySelectorControl::KeySelectorControl( vlc_object_t *_p_this,
     table->headerItem()->setText( GLOBAL_HOTKEY_COL, qtr( "Global" ) );
     table->headerItem()->setToolTip( GLOBAL_HOTKEY_COL, qtr( "Desktop level hotkey" ) );
     table->setAlternatingRowColors( true );
+    table->setProperty( "keycapsFrom", HOTKEY_COL );   /* the redesign's keycaps */
     table->setSelectionBehavior( QAbstractItemView::SelectItems );
 
     table->installEventFilter( this );
+    actionSearch->setAccessibleName( qtr( "Search" ) );
+    searchOption->setAccessibleName( qtr( "Search in" ) );
+    table->setAccessibleName( qtr( "Hotkeys" ) );
 
     /* Find the top most widget */
     QWidget *parent, *rootWidget = p;
@@ -1193,15 +1220,31 @@ void KeySelectorControl::finish()
 {
     /* Fill the table */
 
-    /* Get the main Module */
-    module_t *p_main = module_get_main();
-    assert( p_main );
+    /*
+       Each tree item has:
+        - QString text in column 0
+        - QString name in data of column 0
+        - KeyValue in String in column 1
+     */
+    auto addKey = [this]( const module_config_t *p_config_item, const char *psz_value ) {
+        QTreeWidgetItem *treeItem = new HotkeyItem();
+        treeItem->setText( ACTION_COL, qtr( p_config_item->psz_text ) );
+        treeItem->setData( ACTION_COL, Qt::UserRole,
+                           QVariant( qfu( p_config_item->psz_name ) ) );
+
+        QString keys = qfu(psz_value ? _(psz_value) : "");
+        treeItem->setText( HOTKEY_COL, keys );
+        treeItem->setToolTip( HOTKEY_COL, qtr("Double click to change.\nDelete key to remove.") );
+        treeItem->setToolTip( GLOBAL_HOTKEY_COL, qtr("Double click to change.\nDelete key to remove.") );
+        treeItem->setData( HOTKEY_COL, Qt::UserRole, QVariant( qfu( psz_value ) ) );
+        table->addTopLevelItem( treeItem );
+    };
 
     /* Access to the module_config_t */
     unsigned confsize;
-    module_config_t *p_config;
-
-    p_config = module_config_get (p_main, &confsize);
+    module_t *p_main = module_get_main();
+    assert( p_main );
+    module_config_t *p_config = module_config_get( p_main, &confsize );
 
     QMultiMap<QString, QString> global_keys;
     for (size_t i = 0; i < confsize; i++)
@@ -1213,23 +1256,7 @@ void KeySelectorControl::finish()
          && !strncmp( p_config_item->psz_name , "key-", 4 )
          && !EMPTY_STR( p_config_item->psz_text ) )
         {
-            /*
-               Each tree item has:
-                - QString text in column 0
-                - QString name in data of column 0
-                - KeyValue in String in column 1
-             */
-            QTreeWidgetItem *treeItem = new QTreeWidgetItem();
-            treeItem->setText( ACTION_COL, qtr( p_config_item->psz_text ) );
-            treeItem->setData( ACTION_COL, Qt::UserRole,
-                               QVariant( qfu( p_config_item->psz_name ) ) );
-
-            QString keys = qfu(p_config_item->value.psz ? _(p_config_item->value.psz) : "");
-            treeItem->setText( HOTKEY_COL, keys );
-            treeItem->setToolTip( HOTKEY_COL, qtr("Double click to change.\nDelete key to remove.") );
-            treeItem->setToolTip( GLOBAL_HOTKEY_COL, qtr("Double click to change.\nDelete key to remove.") );
-            treeItem->setData( HOTKEY_COL, Qt::UserRole, QVariant( qfu( p_config_item->value.psz ) ) );
-            table->addTopLevelItem( treeItem );
+            addKey( p_config_item, p_config_item->value.psz );
             continue;
         }
 
@@ -1240,6 +1267,18 @@ void KeySelectorControl::finish()
         {
             global_keys.insert( qtr( p_config_item->psz_text ), qfu( p_config_item->value.psz ) );
         }
+    }
+    module_config_free( p_config );
+
+    /* this interface's own (qt.cpp): private, so module_config_get() skips
+     * it and the Qt module's advanced page shows no second table */
+    const module_config_t *p_atob = config_FindConfig( "key-atob" /* MENU_KEY_ATOB */ );
+    if( p_atob )
+    {
+        /* the live item: its value read under the config lock, as a copy */
+        char *psz_atob = config_GetPsz( p_this, "key-atob" );
+        addKey( p_atob, psz_atob );
+        free( psz_atob );
     }
 
     auto i = global_keys.constBegin();
@@ -1258,8 +1297,6 @@ void KeySelectorControl::finish()
 
         ++i;
     }
-
-    module_config_free (p_config);
 
     table->resizeColumnToContents( 0 );
 
@@ -1300,6 +1337,9 @@ void KeySelectorControl::selectKey( QTreeWidgetItem *keyItem, int column )
     if( column == ACTION_COL ) column = HOTKEY_COL;
 
     bool b_global = ( column == GLOBAL_HOTKEY_COL );
+    /* an interface's own hotkey (key-atob) has no global twin */
+    if( b_global && !hasGlobal( keyItem ) )
+        return;
 
     /* Launch a small dialog to ask for a new key */
     KeyInputDialog *d = new KeyInputDialog( table, keyItem->text( ACTION_COL ),
@@ -1339,6 +1379,11 @@ void KeySelectorControl::selectKey( QTreeWidgetItem *keyItem, int column )
     delete d;
 }
 
+bool KeySelectorControl::hasGlobal( const QTreeWidgetItem *item )
+{
+    return config_FindConfig( qtu( "global-" + item->data( ACTION_COL, Qt::UserRole ).toString() ) );
+}
+
 void KeySelectorControl::doApply()
 {
     QTreeWidgetItem *it;
@@ -1350,9 +1395,10 @@ void KeySelectorControl::doApply()
                            qtu( it->data( ACTION_COL, Qt::UserRole ).toString() ),
                            qtu( it->data( HOTKEY_COL, Qt::UserRole ).toString() ) );
 
-        config_PutPsz( p_this,
-                       qtu( "global-" + it->data( ACTION_COL, Qt::UserRole ).toString() ),
-                       qtu( it->data( GLOBAL_HOTKEY_COL, Qt::UserRole ).toString() ) );
+        if( hasGlobal( it ) )
+            config_PutPsz( p_this,
+                           qtu( "global-" + it->data( ACTION_COL, Qt::UserRole ).toString() ),
+                           qtu( it->data( GLOBAL_HOTKEY_COL, Qt::UserRole ).toString() ) );
     }
 }
 

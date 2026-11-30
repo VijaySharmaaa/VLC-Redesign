@@ -48,6 +48,9 @@
 #include "components/playlist/playlist_model.hpp" /* PLModel getter */
 #include "components/playlist/standardpanel.hpp"  /* PLView getter */
 #include "components/extended_panels.hpp"
+#include "util/theme.hpp"
+#include "util/redesign_icons.hpp"
+#include "util/customwidgets.hpp"                  /* hotkeyText() */
 
 #include <QMenu>
 #include <QMenuBar>
@@ -87,6 +90,20 @@ QMenu *VLCMenuBar::audioDeviceMenu = NULL;
 QMenu *VLCMenuBar::rendererMenu = NULL;
 QActionGroup *VLCMenuBar::rendererGroup = NULL;
 
+/* A redesign icon (util/redesign_icons.hpp), in the menus' tx2 */
+static QIcon menuIcon( const char *name )
+{
+    return Theme::themedIcon( name, Theme::Text2 );
+}
+
+/* An entry's label with its key-* hotkey in the shortcut column; shown
+ * only, the hotkeys module handles the key itself */
+static QString keyed( intf_thread_t *p_intf, const QString &label, const char *id )
+{
+    const QString key = hotkeyText( p_intf, id );
+    return key.isEmpty() ? label : label + '	' + key;
+}
+
 /**
  * @brief Add static entries to DP in menus
  **/
@@ -103,10 +120,10 @@ QAction *addDPStaticEntry( QMenu *menu,
     if( !EMPTY_STR( icon ) )
     {
         if( !EMPTY_STR( shortcut ) )
-            action = menu->addAction( QIcon( icon ), text, THEDP,
+            action = menu->addAction( menuIcon( icon ), text, THEDP,
                                       member, qtr( shortcut ) );
         else
-            action = menu->addAction( QIcon( icon ), text, THEDP, member );
+            action = menu->addAction( menuIcon( icon ), text, THEDP, member );
     }
     else
 #endif
@@ -140,7 +157,7 @@ QAction* addMIMStaticEntry( intf_thread_t *p_intf,
     if( !EMPTY_STR( icon ) )
     {
         action = menu->addAction( text, THEMIM,  member );
-        action->setIcon( QIcon( icon ) );
+        action->setIcon( menuIcon( icon ) );
     }
     else
 #endif
@@ -295,28 +312,44 @@ static inline void addMenuToMainbar( QMenu *func, QString title, QMenuBar *bar )
     connect( _menu, &QMenu::aboutToShow, THEDP->menusUpdateMapper, QOverload<>::of(&QSignalMapper::map) ); \
     THEDP->menusUpdateMapper->setMapping( _menu, f ); }
 
+// A redesign icon on an action, where menus show icons
+static inline void setMenuIcon( QAction *action, const char *icon ) {
+#ifndef __APPLE__ /* No icons in menus in Mac */
+    if( icon )
+        action->setIcon( menuIcon( icon ) );
+#else
+    Q_UNUSED( action ); Q_UNUSED( icon );
+#endif
+}
+
 // Add a simple action
-static inline void addAction( QMenu *_menu, QVariant val, QString title ) {
+static inline void addAction( QMenu *_menu, QVariant val, QString title,
+                              const char *icon = NULL ) {
     QAction *_action = new QAction( title, _menu );
     _action->setData( val );
+    setMenuIcon( _action, icon );
     _menu->addAction( _action );
 }
 
 // Add an action with a submenu
-static inline QMenu *addActionWithSubmenu( QMenu *_menu, QVariant val, QString title ) {
+static inline QMenu *addActionWithSubmenu( QMenu *_menu, QVariant val, QString title,
+                                           const char *icon = NULL ) {
     QAction *_action = new QAction( title, _menu );
     QMenu *_submenu = new QMenu( _menu );
     _action->setData( val );
     _action->setMenu( _submenu );
+    setMenuIcon( _action, icon );
     _menu->addAction( _action );
     return _submenu;
 }
 
-// Add an action that is a checkbox
-static inline void addActionWithCheckbox( QMenu *_menu, QVariant val, QString title ) {
+// Add an action that is a checkbox (checked, it shows the check instead)
+static inline void addActionWithCheckbox( QMenu *_menu, QVariant val, QString title,
+                                          const char *icon = NULL ) {
     QAction *_action = new QAction( title, _menu );
     _action->setData( val );
     _action->setCheckable( true );
+    setMenuIcon( _action, icon );
     _menu->addAction( _action );
 }
 
@@ -358,23 +391,26 @@ QMenu *VLCMenuBar::FileMenu( intf_thread_t *p_intf, QWidget *parent, MainInterfa
     QAction *action;
 
     addDPStaticEntry( menu, qtr( "Open &File..." ),
-        ":/type/file-asym.svg", SLOT( simpleOpenDialog() ), "Ctrl+O" );
+        RedesignIcons::MenuOpenFile, SLOT( simpleOpenDialog() ), MENU_KEY_OPEN_FILE );
     addDPStaticEntry( menu, qtr( "&Open Multiple Files..." ),
-        ":/type/file-asym.svg", SLOT( openFileDialog() ), "Ctrl+Shift+O" );
+        RedesignIcons::MenuOpenFiles, SLOT( openFileDialog() ), MENU_KEY_OPEN_MEDIA );
     addDPStaticEntry( menu, qtr( I_OP_OPDIR ),
-        ":/type/folder-grey.svg", SLOT( PLOpenDir() ), "Ctrl+F" );
+        RedesignIcons::MenuOpenFolder, SLOT( PLOpenDir() ), MENU_KEY_OPEN_FOLDER );
     addDPStaticEntry( menu, qtr( "Open &Disc..." ),
-        ":/type/disc.svg", SLOT( openDiscDialog() ), "Ctrl+D" );
+        RedesignIcons::MenuOpenDisc, SLOT( openDiscDialog() ), "Ctrl+D" );
     addDPStaticEntry( menu, qtr( "Open &Network Stream..." ),
-        ":/type/network.svg", SLOT( openNetDialog() ), "Ctrl+N" );
+        RedesignIcons::MenuOpenNetwork, SLOT( openNetDialog() ), "Ctrl+N" );
     addDPStaticEntry( menu, qtr( "Open &Capture Device..." ),
-        ":/type/capture-card.svg", SLOT( openCaptureDialog() ), "Ctrl+C" );
+        RedesignIcons::MenuOpenCapture, SLOT( openCaptureDialog() ), "Ctrl+C" );
 
     addDPStaticEntry( menu, qtr( "Open &Location from clipboard" ),
-                      NULL, SLOT( openUrlDialog() ), "Ctrl+V" );
+                      RedesignIcons::MenuOpenClipboard, SLOT( openUrlDialog() ), "Ctrl+V" );
 
     if( !recentsMenu && var_InheritBool( p_intf, "qt-recentplay" ) )
+    {
         recentsMenu = new QMenu( qtr( "Open &Recent Media" ) );
+        setMenuIcon( recentsMenu->menuAction(), RedesignIcons::MenuOpenRecent );
+    }
 
     if( recentsMenu )
     {
@@ -383,18 +419,20 @@ QMenu *VLCMenuBar::FileMenu( intf_thread_t *p_intf, QWidget *parent, MainInterfa
     }
     menu->addSeparator();
 
-    addDPStaticEntry( menu, qtr( I_PL_SAVE ), "", SLOT( savePlayingToPlaylist() ),
+    addDPStaticEntry( menu, qtr( I_PL_SAVE ), RedesignIcons::MenuSavePlaylist,
+        SLOT( savePlayingToPlaylist() ),
         "Ctrl+Y" );
 
 #ifdef ENABLE_SOUT
-    addDPStaticEntry( menu, qtr( "Conve&rt / Save..." ), "",
-        SLOT( openAndTranscodingDialogs() ), "Ctrl+R" );
+    addDPStaticEntry( menu, qtr( "Conve&rt / Save..." ), RedesignIcons::MenuConvert,
+        SLOT( openAndTranscodingDialogs() ), MENU_KEY_CONVERT );
     addDPStaticEntry( menu, qtr( "&Stream..." ),
-        ":/menu/stream.svg", SLOT( openAndStreamingDialogs() ), "Ctrl+S" );
+        RedesignIcons::MenuStream, SLOT( openAndStreamingDialogs() ), "Ctrl+S" );
     menu->addSeparator();
 #endif
 
-    action = addMIMStaticEntry( p_intf, menu, qtr( "Quit at the end of playlist" ), "",
+    action = addMIMStaticEntry( p_intf, menu, qtr( "Quit at the end of playlist" ),
+                               RedesignIcons::MenuQuitAtEnd,
                                SLOT( activatePlayQuit( bool ) ) );
     action->setCheckable( true );
     action->setChecked( THEMIM->getPlayExitState() );
@@ -403,10 +441,11 @@ QMenu *VLCMenuBar::FileMenu( intf_thread_t *p_intf, QWidget *parent, MainInterfa
     {
         action = menu->addAction( qtr( "Close to systray"), mi,
                                  SLOT( toggleUpdateSystrayMenu() ) );
+        setMenuIcon( action, RedesignIcons::MenuCloseToSystray );
     }
 
     addDPStaticEntry( menu, qtr( "&Quit" ) ,
-        ":/menu/exit.svg", SLOT( quit() ), "Ctrl+Q" );
+        RedesignIcons::MenuQuit, SLOT( quit() ), "Ctrl+Q" );
     return menu;
 }
 
@@ -415,38 +454,38 @@ QMenu *VLCMenuBar::FileMenu( intf_thread_t *p_intf, QWidget *parent, MainInterfa
  **/
 QMenu *VLCMenuBar::ToolsMenu( intf_thread_t *p_intf, QMenu *menu )
 {
-    addDPStaticEntry( menu, qtr( "&Effects and Filters"), ":/menu/settings.svg",
-            SLOT( extendedDialog() ), "Ctrl+E" );
+    addDPStaticEntry( menu, qtr( "&Effects and Filters"), RedesignIcons::MenuEffects,
+            SLOT( extendedDialog() ), MENU_KEY_EFFECTS );
 
-    addDPStaticEntry( menu, qtr( "&Track Synchronization"), ":/menu/setting.svgs",
+    addDPStaticEntry( menu, qtr( "&Track Synchronization"), RedesignIcons::MenuTrackSync,
             SLOT( synchroDialog() ), "" );
 
-    addDPStaticEntry( menu, qtr( I_MENU_INFO ) , ":/menu/info.svg",
-        SLOT( mediaInfoDialog() ), "Ctrl+I" );
+    addDPStaticEntry( menu, qtr( I_MENU_INFO ) , RedesignIcons::MenuMediaInfo,
+        SLOT( mediaInfoDialog() ), MENU_KEY_MEDIA_INFO );
     addDPStaticEntry( menu, qtr( I_MENU_CODECINFO ) ,
-        ":/menu/info.svg", SLOT( mediaCodecDialog() ), "Ctrl+J" );
+        RedesignIcons::MenuCodecInfo, SLOT( mediaCodecDialog() ), "Ctrl+J" );
 
 #ifdef ENABLE_VLM
-    addDPStaticEntry( menu, qtr( I_MENU_VLM ), "", SLOT( vlmDialog() ),
+    addDPStaticEntry( menu, qtr( I_MENU_VLM ), RedesignIcons::MenuVLM, SLOT( vlmDialog() ),
         "Ctrl+Shift+W" );
 #endif
 
-    addDPStaticEntry( menu, qtr( "Program Guide" ), "", SLOT( epgDialog() ),
+    addDPStaticEntry( menu, qtr( "Program Guide" ), RedesignIcons::MenuProgramGuide, SLOT( epgDialog() ),
         "" );
 
     addDPStaticEntry( menu, qtr( I_MENU_MSG ),
-        ":/menu/messages.svg", SLOT( messagesDialog() ), "Ctrl+M" );
+        RedesignIcons::MenuMessages, SLOT( messagesDialog() ), "Ctrl+M" );
 
     addDPStaticEntry( menu, qtr( "Plu&gins and extensions" ),
-        "", SLOT( pluginDialog() ) );
+        RedesignIcons::MenuExtensions, SLOT( pluginDialog() ) );
     menu->addSeparator();
 
     if( !p_intf->p_sys->b_isDialogProvider )
         addDPStaticEntry( menu, qtr( "Customi&ze Interface..." ),
-            ":/menu/preferences.svg", SLOT( toolbarDialog() ) );
+            RedesignIcons::MenuCustomize, SLOT( toolbarDialog() ) );
 
     addDPStaticEntry( menu, qtr( "&Preferences" ),
-        ":/menu/preferences.svg", SLOT( prefsDialog() ), "Ctrl+P", QAction::PreferencesRole );
+        RedesignIcons::MenuPreferences, SLOT( prefsDialog() ), MENU_KEY_PREFERENCES, QAction::PreferencesRole );
 
     return menu;
 }
@@ -485,23 +524,26 @@ QMenu *VLCMenuBar::ViewMenu( intf_thread_t *p_intf, QMenu *current, MainInterfac
 
     menu->addAction(
 #ifndef __APPLE__
-            QIcon( ":/menu/playlist_menu.svg" ),
+            menuIcon( RedesignIcons::MenuPlaylist ),
 #endif
             qtr( "Play&list" ), mi,
-            SLOT( togglePlaylist() ), qtr( "Ctrl+L" ) );
+            SLOT( togglePlaylist() ), qtr( MENU_KEY_PLAYLIST ) );
 
     /* Docked Playlist */
     action = menu->addAction( qtr( "Docked Playlist" ) );
+    setMenuIcon( action, RedesignIcons::MenuDockedPlaylist );
     action->setCheckable( true );
     action->setChecked( mi->isPlDocked() );
     connect( action, &QAction::triggered, mi, &MainInterface::dockPlaylist );
 
     if( mi->getPlaylistView() )
-        menu->addMenu( StandardPLPanel::viewSelectionMenu( mi->getPlaylistView() ) );
+        setMenuIcon( menu->addMenu( StandardPLPanel::viewSelectionMenu( mi->getPlaylistView() ) ),
+                     RedesignIcons::MenuPlaylistView );
 
     menu->addSeparator();
 
     action = menu->addAction( qtr( "Always on &top" ) );
+    setMenuIcon( action, RedesignIcons::MenuAlwaysOnTop );
     action->setCheckable( true );
     action->setChecked( mi->isInterfaceAlwaysOnTop() );
     connect( action, &QAction::triggered, mi, &MainInterface::setInterfaceAlwaysOnTop );
@@ -515,12 +557,27 @@ QMenu *VLCMenuBar::ViewMenu( intf_thread_t *p_intf, QMenu *current, MainInterfac
     action->setChecked( (mi->getControlsVisibilityStatus()
                          & MainInterface::CONTROLS_HIDDEN ) );
 
+    setMenuIcon( action, RedesignIcons::MenuMenuBar );
     connect( action, &QAction::triggered, mi, &MainInterface::toggleMinimalView );
     connect( mi, &MainInterface::minimalViewToggled, action, &QAction::setChecked );
+
+    action = menu->addAction( qtr( "&Immersive Layout" ) );
+    setMenuIcon( action, RedesignIcons::MenuImmersive );
+    action->setCheckable( true );
+    action->setChecked( var_InheritBool( p_intf, "qt-immersive" ) );
+    connect( action, &QAction::triggered, mi, &MainInterface::setImmersive );
+    /* Mini player: no shortcut, Ctrl+H stays the minimal interface (D3) */
+    action = menu->addAction( qtr( "Mini &Player" ) );
+    setMenuIcon( action, RedesignIcons::MenuMiniPlayer );
+    action->setCheckable( true );
+    action->setChecked( mi->isMiniPlayerVisible() );
+    connect( action, &QAction::triggered, mi, &MainInterface::toggleMiniPlayer );
+    connect( mi, &MainInterface::miniPlayerToggled, action, &QAction::setChecked );
 
     /* FullScreen View */
     action = menu->addAction( qtr( "&Fullscreen Interface" ), mi,
             SLOT( toggleInterfaceFullScreen() ), QString( "F11" ) );
+    setMenuIcon( action, RedesignIcons::MenuFullscreenUI );
     action->setCheckable( true );
     action->setChecked( mi->isInterfaceFullScreen() );
     connect( mi, &MainInterface::fullscreenInterfaceToggled,
@@ -529,6 +586,7 @@ QMenu *VLCMenuBar::ViewMenu( intf_thread_t *p_intf, QMenu *current, MainInterfac
     /* Advanced Controls */
     action = menu->addAction( qtr( "&Advanced Controls" ), mi,
             SLOT( toggleAdvancedButtons() ) );
+    setMenuIcon( action, RedesignIcons::MenuAdvControls );
     action->setCheckable( true );
     if( mi->getControlsVisibilityStatus() & MainInterface::CONTROLS_ADVANCED )
         action->setChecked( true );
@@ -536,6 +594,7 @@ QMenu *VLCMenuBar::ViewMenu( intf_thread_t *p_intf, QMenu *current, MainInterfac
 
 #ifndef QT_NO_STATUSBAR
     action = menu->addAction( qtr( "Status Bar" ) );
+    setMenuIcon( action, RedesignIcons::MenuStatusBar );
     action->setCheckable( true );
     action->setChecked( mi->statusBar()->isVisible() );
     connect( action, &QAction::triggered, mi, &MainInterface::setStatusBarVisibility );
@@ -568,7 +627,11 @@ QMenu *VLCMenuBar::InterfacesMenu( intf_thread_t *p_intf, QMenu *current )
     varnames.append( "intf-add" );
     objects.append( VLC_OBJECT(p_intf) );
 
-    return Populate( p_intf, current, varnames, objects );
+    Populate( p_intf, current, varnames, objects );
+    QAction *action = FindActionWithVar( current, "intf-add" );
+    if( action )
+        setMenuIcon( action, RedesignIcons::MenuInterfaces );
+    return current;
 }
 
 /**
@@ -599,13 +662,13 @@ static inline void VolumeEntries( intf_thread_t *p_intf, QMenu *current )
 {
     current->addSeparator();
 
-    QAction *action = current->addAction( QIcon( ":/toolbar/volume-high.svg" ), qtr( "&Increase Volume" ),
+    QAction *action = current->addAction( menuIcon( RedesignIcons::MenuVolumeUp ), keyed( p_intf, qtr( "&Increase Volume" ), "key-vol-up" ),
                 ActionsManager::getInstance( p_intf ), SLOT( AudioUp() ) );
     action->setData( VLCMenuBar::ACTION_STATIC );
-    action = current->addAction( QIcon( ":/toolbar/volume-low.svg" ), qtr( "D&ecrease Volume" ),
+    action = current->addAction( menuIcon( RedesignIcons::MenuVolumeDown ), keyed( p_intf, qtr( "D&ecrease Volume" ), "key-vol-down" ),
                 ActionsManager::getInstance( p_intf ), SLOT( AudioDown() ) );
     action->setData( VLCMenuBar::ACTION_STATIC );
-    action = current->addAction( QIcon( ":/toolbar/volume-muted.svg" ), qtr( "&Mute" ),
+    action = current->addAction( menuIcon( RedesignIcons::MenuMute ), keyed( p_intf, qtr( "&Mute" ), "key-vol-mute" ),
                 ActionsManager::getInstance( p_intf ), SLOT( toggleMuteAudio() ) );
     action->setData( VLCMenuBar::ACTION_STATIC );
 }
@@ -621,16 +684,19 @@ QMenu *VLCMenuBar::AudioMenu( intf_thread_t *p_intf, QMenu * current )
     input_thread_t *p_input;
 
     if (!audioDeviceMenu)
+    {
         audioDeviceMenu = new QMenu( qtr( "Audio &Device" ) );
+        setMenuIcon( audioDeviceMenu->menuAction(), RedesignIcons::MenuAudioDevice );
+    }
 
     if( current->isEmpty() )
     {
-        addActionWithSubmenu( current, "audio-es", qtr( "Audio &Track" ) );
+        addActionWithSubmenu( current, "audio-es", qtr( "Audio &Track" ), RedesignIcons::MenuAudioTrack );
         current->addMenu( audioDeviceMenu );
-        addActionWithSubmenu( current, "stereo-mode", qtr( "&Stereo Mode" ) );
+        addActionWithSubmenu( current, "stereo-mode", qtr( "&Stereo Mode" ), RedesignIcons::MenuStereoMode );
         current->addSeparator();
 
-        addActionWithSubmenu( current, "visual", qtr( "&Visualizations" ) );
+        addActionWithSubmenu( current, "visual", qtr( "&Visualizations" ), RedesignIcons::MenuVisualizations );
         VolumeEntries( p_intf, current );
     }
 
@@ -656,9 +722,10 @@ QMenu *VLCMenuBar::SubtitleMenu( intf_thread_t *p_intf, QMenu *current, bool b_p
 
     if( current->isEmpty() || b_popup )
     {
-        addDPStaticEntry( current, qtr( "Add &Subtitle File..." ), "",
-                SLOT( loadSubtitlesFile() ) );
-        addActionWithSubmenu( current, "spu-es", qtr( "Sub &Track" ) );
+        addDPStaticEntry( current, qtr( "Add &Subtitle File..." ),
+                RedesignIcons::MenuAddSubtitle, SLOT( loadSubtitlesFile() ) );
+        addActionWithSubmenu( current, "spu-es", qtr( "Sub &Track" ),
+                RedesignIcons::MenuSubtitleTrack );
         current->addSeparator();
     }
 
@@ -680,28 +747,29 @@ QMenu *VLCMenuBar::VideoMenu( intf_thread_t *p_intf, QMenu *current )
 
     if( current->isEmpty() )
     {
-        addActionWithSubmenu( current, "video-es", qtr( "Video &Track" ) );
+        addActionWithSubmenu( current, "video-es", qtr( "Video &Track" ), RedesignIcons::MenuVideoTrack );
 
         current->addSeparator();
         /* Surface modifiers */
-        addActionWithCheckbox( current, "fullscreen", qtr( "&Fullscreen" ) );
-        addActionWithCheckbox( current, "autoscale", qtr( "Always Fit &Window" ) );
-        addActionWithCheckbox( current, "video-wallpaper", qtr( "Set as Wall&paper" ) );
+        addActionWithCheckbox( current, "fullscreen", keyed( p_intf, qtr( "&Fullscreen" ), "key-toggle-fullscreen" ), RedesignIcons::MenuFullscreen );
+        addActionWithCheckbox( current, "autoscale", qtr( "Always Fit &Window" ), RedesignIcons::MenuFitWindow );
+        addActionWithCheckbox( current, "video-wallpaper", qtr( "Set as Wall&paper" ), RedesignIcons::MenuWallpaper );
 
         current->addSeparator();
         /* Size modifiers */
-        addActionWithSubmenu( current, "zoom", qtr( "&Zoom" ) );
-        addActionWithSubmenu( current, "aspect-ratio", qtr( "&Aspect Ratio" ) );
-        addActionWithSubmenu( current, "crop", qtr( "&Crop" ) );
+        addActionWithSubmenu( current, "zoom", qtr( "&Zoom" ), RedesignIcons::MenuZoom );
+        addActionWithSubmenu( current, "aspect-ratio", qtr( "&Aspect Ratio" ), RedesignIcons::MenuAspectRatio );
+        addActionWithSubmenu( current, "crop", qtr( "&Crop" ), RedesignIcons::MenuCrop );
 
         current->addSeparator();
         /* Rendering modifiers */
-        addActionWithSubmenu( current, "deinterlace", qtr( "&Deinterlace" ) );
-        addActionWithSubmenu( current, "deinterlace-mode", qtr( "&Deinterlace mode" ) );
+        addActionWithSubmenu( current, "deinterlace", qtr( "&Deinterlace" ), RedesignIcons::MenuDeinterlace );
+        addActionWithSubmenu( current, "deinterlace-mode", qtr( "&Deinterlace mode" ),
+                              RedesignIcons::MenuDeinterlaceMode );
 
         current->addSeparator();
         /* Other actions */
-        addAction( current, "video-snapshot", qtr( "Take &Snapshot" ) );
+        addAction( current, "video-snapshot", keyed( p_intf, qtr( "Take &Snapshot" ), "key-snapshot" ), RedesignIcons::MenuSnapshot );
     }
 
     p_input = THEMIM->getInput();
@@ -720,23 +788,27 @@ QMenu *VLCMenuBar::NavigMenu( intf_thread_t *p_intf, QMenu *menu )
     QAction *action;
     QMenu *submenu;
 
-    addActionWithSubmenu( menu, "title", qtr( "T&itle" ) );
-    submenu = addActionWithSubmenu( menu, "chapter", qtr( "&Chapter" ) );
+    addActionWithSubmenu( menu, "title", qtr( "T&itle" ), RedesignIcons::MenuTitle );
+    submenu = addActionWithSubmenu( menu, "chapter", qtr( "&Chapter" ), RedesignIcons::MenuChapter );
     submenu->setTearOffEnabled( true );
-    addActionWithSubmenu( menu, "program", qtr( "&Program" ) );
+    addActionWithSubmenu( menu, "program", qtr( "&Program" ), RedesignIcons::MenuProgram );
 
     submenu = new QMenu( qtr( I_MENU_BOOKMARK ), menu );
     submenu->setTearOffEnabled( true );
-    addDPStaticEntry( submenu, qtr( "&Manage" ), "",
+    addDPStaticEntry( submenu, qtr( "&Manage" ), RedesignIcons::MenuBookmarksManage,
                       SLOT( bookmarksDialog() ), "Ctrl+B" );
     submenu->addSeparator();
     action = menu->addMenu( submenu );
     action->setData( "bookmark" );
+    setMenuIcon( action, RedesignIcons::MenuBookmarks );
 
     menu->addSeparator();
 
     if ( !rendererMenu )
+    {
         rendererMenu = RendererMenu( p_intf );
+        setMenuIcon( rendererMenu->menuAction(), RedesignIcons::MenuRenderer );
+    }
 
     menu->addMenu( rendererMenu );
     menu->addSeparator();
@@ -770,6 +842,19 @@ QMenu *VLCMenuBar::RebuildNavigMenu( intf_thread_t *p_intf, QMenu *menu, bool b_
     EnableStaticEntries( menu, (p_object != NULL ) );
     Populate( p_intf, menu, varnames, objects );
 
+    static const struct { const char *var; const char *icon; } navIcons[] = {
+        { "prev-title",   RedesignIcons::MenuPrevTitle },
+        { "next-title",   RedesignIcons::MenuNextTitle },
+        { "prev-chapter", RedesignIcons::MenuPrevChapter },
+        { "next-chapter", RedesignIcons::MenuNextChapter },
+    };
+    for( size_t i = 0; i < sizeof( navIcons ) / sizeof( navIcons[0] ); i++ )
+    {
+        QAction *navAction = FindActionWithVar( menu, navIcons[i].var );
+        if( navAction )
+            setMenuIcon( navAction, navIcons[i].icon );
+    }
+
     /* Remove playback actions to recreate them */
     if( !b_keep )
     {
@@ -791,13 +876,13 @@ QMenu *VLCMenuBar::HelpMenu( QWidget *parent )
 {
     QMenu *menu = new QMenu( parent );
     addDPStaticEntry( menu, qtr( "&Help" ) ,
-        ":/menu/help.svg", SLOT( helpDialog() ), "F1" );
+        RedesignIcons::MenuHelp, SLOT( helpDialog() ), "F1" );
 #ifdef UPDATE_CHECK
-    addDPStaticEntry( menu, qtr( "Check for &Updates..." ) , "",
+    addDPStaticEntry( menu, qtr( "Check for &Updates..." ) , RedesignIcons::MenuUpdates,
                       SLOT( updateDialog() ) );
 #endif
     menu->addSeparator();
-    addDPStaticEntry( menu, qtr( I_MENU_ABOUT ), ":/menu/info.svg",
+    addDPStaticEntry( menu, qtr( I_MENU_ABOUT ), RedesignIcons::MenuAbout,
             SLOT( aboutDialog() ), "Shift+F1", QAction::AboutRole );
     return menu;
 }
@@ -826,42 +911,42 @@ void VLCMenuBar::PopupMenuPlaylistEntries( QMenu *menu,
     /* Play or Pause action and icon */
     if( !p_input || var_GetInteger( p_input, "state" ) != PLAYING_S )
     {
-        action = menu->addAction( qtr( "&Play" ),
+        action = menu->addAction( keyed( p_intf, qtr( "&Play" ), "key-play-pause" ),
                 ActionsManager::getInstance( p_intf ), SLOT( play() ) );
 #ifndef __APPLE__ /* No icons in menus in Mac */
-        action->setIcon( QIcon( ":/toolbar/play_b.svg" ) );
+        action->setIcon( menuIcon( RedesignIcons::MenuPlay ) );
 #endif
     }
     else
     {
-        action = addMIMStaticEntry( p_intf, menu, qtr( "Pause" ),
-                ":/toolbar/pause_b.svg", SLOT( togglePlayPause() ) );
+        action = addMIMStaticEntry( p_intf, menu, keyed( p_intf, qtr( "Pause" ), "key-play-pause" ),
+                RedesignIcons::MenuPause, SLOT( togglePlayPause() ) );
     }
     action->setData( ACTION_DELETE_ON_REBUILD );
 
     /* Stop */
-    action = addMIMStaticEntry( p_intf, menu, qtr( "&Stop" ),
-            ":/toolbar/stop_b.svg", SLOT( stop() ), true );
+    action = addMIMStaticEntry( p_intf, menu, keyed( p_intf, qtr( "&Stop" ), "key-stop" ),
+            RedesignIcons::MenuStop, SLOT( stop() ), true );
     if( !p_input )
         action->setEnabled( false );
     action->setData( ACTION_DELETE_ON_REBUILD );
 
     /* Next / Previous */
     bool bPlaylistEmpty = THEMIM->hasEmptyPlaylist();
-    action = addMIMStaticEntry( p_intf, menu, qtr( "Pre&vious" ),
-            ":/toolbar/previous_b.svg", SLOT( prev() ), true );
+    action = addMIMStaticEntry( p_intf, menu, keyed( p_intf, qtr( "Pre&vious" ), "key-prev" ),
+            RedesignIcons::MenuPrevious, SLOT( prev() ), true );
     action->setEnabled( !bPlaylistEmpty );
     action->setData( static_cast<int>(ACTION_NO_CLEANUP | ACTION_DELETE_ON_REBUILD) );
     connect( THEMIM, &MainInputManager::playlistNotEmpty, action, &QAction::setEnabled );
 
-    action = addMIMStaticEntry( p_intf, menu, qtr( "Ne&xt" ),
-            ":/toolbar/next_b.svg", SLOT( next() ), true );
+    action = addMIMStaticEntry( p_intf, menu, keyed( p_intf, qtr( "Ne&xt" ), "key-next" ),
+            RedesignIcons::MenuNext, SLOT( next() ), true );
     action->setEnabled( !bPlaylistEmpty );
     action->setData( static_cast<int>(ACTION_NO_CLEANUP | ACTION_DELETE_ON_REBUILD) );
     connect( THEMIM, &MainInputManager::playlistNotEmpty, action, &QAction::setEnabled );
 
-    action = menu->addAction( qtr( "Record" ), THEAM, SLOT( record() ) );
-    action->setIcon( QIcon( ":/toolbar/record.svg" ) );
+    action = menu->addAction( keyed( p_intf, qtr( "Record" ), "key-record" ), THEAM, SLOT( record() ) );
+    action->setIcon( menuIcon( RedesignIcons::MenuRecord ) );
     if( !p_input )
         action->setEnabled( false );
     action->setData( static_cast<int>(ACTION_NO_CLEANUP | ACTION_DELETE_ON_REBUILD) );
@@ -878,58 +963,61 @@ void VLCMenuBar::PopupMenuControlEntries( QMenu *menu, intf_thread_t *p_intf,
     if( b_normal )
     {
         /* Faster/Slower */
-        action = rateMenu->addAction( qtr( "&Faster" ), THEMIM->getIM(),
+        action = rateMenu->addAction( keyed( p_intf, qtr( "&Faster" ), "key-faster" ), THEMIM->getIM(),
                                   SLOT( faster() ) );
 #ifndef __APPLE__ /* No icons in menus in Mac */
-        action->setIcon( QIcon( ":/toolbar/faster2.svg") );
+        action->setIcon( menuIcon( RedesignIcons::IconFaster ) );
 #endif
         action->setData( ACTION_STATIC );
     }
 
-    action = rateMenu->addAction( QIcon( ":/toolbar/faster2.svg" ), qtr( "Faster (fine)" ), THEMIM->getIM(),
+    action = rateMenu->addAction( menuIcon( RedesignIcons::IconFaster ), keyed( p_intf, qtr( "Faster (fine)" ), "key-rate-faster-fine" ), THEMIM->getIM(),
                               SLOT( littlefaster() ) );
     action->setData( ACTION_STATIC );
 
-    action = rateMenu->addAction( qtr( "N&ormal Speed" ), THEMIM->getIM(),
+    action = rateMenu->addAction( keyed( p_intf, qtr( "N&ormal Speed" ), "key-rate-normal" ), THEMIM->getIM(),
                               SLOT( normalRate() ) );
+    setMenuIcon( action, RedesignIcons::MenuNormalSpeed );
     action->setData( ACTION_STATIC );
 
-    action = rateMenu->addAction( QIcon( ":/toolbar/slower2.svg" ), qtr( "Slower (fine)" ), THEMIM->getIM(),
+    action = rateMenu->addAction( menuIcon( RedesignIcons::IconSlower ), keyed( p_intf, qtr( "Slower (fine)" ), "key-rate-slower-fine" ), THEMIM->getIM(),
                               SLOT( littleslower() ) );
     action->setData( ACTION_STATIC );
 
     if( b_normal )
     {
-        action = rateMenu->addAction( qtr( "Slo&wer" ), THEMIM->getIM(),
+        action = rateMenu->addAction( keyed( p_intf, qtr( "Slo&wer" ), "key-slower" ), THEMIM->getIM(),
                                   SLOT( slower() ) );
 #ifndef __APPLE__ /* No icons in menus in Mac */
-        action->setIcon( QIcon( ":/toolbar/slower2.svg") );
+        action->setIcon( menuIcon( RedesignIcons::IconSlower ) );
 #endif
         action->setData( ACTION_STATIC );
     }
 
     action = menu->addMenu( rateMenu );
+    setMenuIcon( action, RedesignIcons::MenuSpeed );
     action->setData( ACTION_STATIC );
 
     menu->addSeparator();
 
     if( !b_normal ) return;
 
-    action = menu->addAction( qtr( "&Jump Forward" ), THEMIM->getIM(),
+    action = menu->addAction( keyed( p_intf, qtr( "&Jump Forward" ), "key-jump+short" ), THEMIM->getIM(),
              SLOT( jumpFwd() ) );
 #ifndef __APPLE__ /* No icons in menus in Mac */
-    action->setIcon( QIcon( ":/toolbar/skip_fw.svg") );
+    action->setIcon( menuIcon( RedesignIcons::MenuJumpForward ) );
 #endif
     action->setData( ACTION_STATIC );
 
-    action = menu->addAction( qtr( "Jump Bac&kward" ), THEMIM->getIM(),
+    action = menu->addAction( keyed( p_intf, qtr( "Jump Bac&kward" ), "key-jump-short" ), THEMIM->getIM(),
              SLOT( jumpBwd() ) );
 #ifndef __APPLE__ /* No icons in menus in Mac */
-    action->setIcon( QIcon( ":/toolbar/skip_back.svg") );
+    action->setIcon( menuIcon( RedesignIcons::MenuJumpBackward ) );
 #endif
     action->setData( ACTION_STATIC );
 
     action = menu->addAction( qtr( I_MENU_GOTOTIME ), THEDP, SLOT( gotoTimeDialog() ), qtr( "Ctrl+T" ) );
+    setMenuIcon( action, RedesignIcons::MenuJumpToTime );
     action->setData( ACTION_ALWAYS_ENABLED );
 
     menu->addSeparator();
@@ -939,16 +1027,16 @@ void VLCMenuBar::PopupMenuStaticEntries( QMenu *menu )
 {
     QMenu *openmenu = new QMenu( qtr( "Open Media" ), menu );
     addDPStaticEntry( openmenu, qtr( I_OP_OPF ),
-        ":/type/file-asym.svg", SLOT( openFileDialog() ) );
+        RedesignIcons::MenuOpenFile, SLOT( openFileDialog() ) );
     addDPStaticEntry( openmenu, qtr( I_OP_OPDIR ),
-        ":/type/folder-grey.svg", SLOT( PLOpenDir() ) );
+        RedesignIcons::MenuOpenFolder, SLOT( PLOpenDir() ) );
     addDPStaticEntry( openmenu, qtr( "Open &Disc..." ),
-        ":/type/disc.svg", SLOT( openDiscDialog() ) );
+        RedesignIcons::MenuOpenDisc, SLOT( openDiscDialog() ) );
     addDPStaticEntry( openmenu, qtr( "Open &Network..." ),
-        ":/type/network.svg", SLOT( openNetDialog() ) );
+        RedesignIcons::MenuOpenNetwork, SLOT( openNetDialog() ) );
     addDPStaticEntry( openmenu, qtr( "Open &Capture Device..." ),
-        ":/type/capture-card.svg", SLOT( openCaptureDialog() ) );
-    menu->addMenu( openmenu );
+        RedesignIcons::MenuOpenCapture, SLOT( openCaptureDialog() ) );
+    setMenuIcon( menu->addMenu( openmenu ), RedesignIcons::MenuOpenMedia );
 
     menu->addSeparator();
 #if 0
@@ -957,7 +1045,7 @@ void VLCMenuBar::PopupMenuStaticEntries( QMenu *menu )
     menu->addMenu( helpmenu );
 #endif
 
-    addDPStaticEntry( menu, qtr( "Quit" ), ":/menu/exit.svg",
+    addDPStaticEntry( menu, qtr( "Quit" ), RedesignIcons::MenuQuit,
                       SLOT( quit() ), "Ctrl+Q", QAction::QuitRole );
 }
 
@@ -1040,6 +1128,8 @@ QMenu* VLCMenuBar::PopupMenu( intf_thread_t *p_intf, bool show )
                 CreateAndConnect( menu, "fullscreen",
                         qtr( "Leave Fullscreen" ),"" , ITEM_NORMAL,
                         VLC_OBJECT(THEPL), val, VLC_VAR_BOOL, b_isFullscreen );
+                /* CreateAndConnect() appends it, without the variable's name */
+                setMenuIcon( menu->actions().last(), RedesignIcons::MenuLeaveFullscreen );
             }
             vlc_object_release( p_vout );
 
@@ -1053,6 +1143,7 @@ QMenu* VLCMenuBar::PopupMenu( intf_thread_t *p_intf, bool show )
         submenu = new QMenu( menu );
         action = menu->addMenu( AudioMenu( p_intf, submenu ) );
         action->setText( qtr( "&Audio" ) );
+        setMenuIcon( action, RedesignIcons::MenuAudio );
         if( action->menu()->isEmpty() )
             action->setEnabled( false );
 
@@ -1060,6 +1151,7 @@ QMenu* VLCMenuBar::PopupMenu( intf_thread_t *p_intf, bool show )
         submenu = new QMenu( menu );
         action = menu->addMenu( VideoMenu( p_intf, submenu ) );
         action->setText( qtr( "&Video" ) );
+        setMenuIcon( action, RedesignIcons::MenuVideo );
         if( action->menu()->isEmpty() )
             action->setEnabled( false );
 
@@ -1067,12 +1159,14 @@ QMenu* VLCMenuBar::PopupMenu( intf_thread_t *p_intf, bool show )
         submenu = new QMenu( menu );
         action = menu->addMenu( SubtitleMenu( p_intf, submenu, true ) );
         action->setText( qtr( "Subti&tle") );
+        setMenuIcon( action, RedesignIcons::MenuSubtitle );
         UpdateItem( p_intf, submenu, "spu-es", VLC_OBJECT(p_input), true );
 
         /* Playback menu for chapters */
         submenu = new QMenu( menu );
         action = menu->addMenu( NavigMenu( p_intf, submenu ) );
         action->setText( qtr( "&Playback" ) );
+        setMenuIcon( action, RedesignIcons::MenuPlayback );
         if( action->menu()->isEmpty() )
             action->setEnabled( false );
     }
@@ -1090,6 +1184,7 @@ QMenu* VLCMenuBar::PopupMenu( intf_thread_t *p_intf, bool show )
         {
             QMenu *bar = menu; // Needed for next macro
             BAR_DADD( ViewMenu( p_intf, NULL, mi ), qtr( "V&iew" ), 4 );
+            setMenuIcon( menu->actions().last(), RedesignIcons::MenuView );
         }
 
         /* In skins interface, append some items */
@@ -1118,12 +1213,13 @@ QMenu* VLCMenuBar::PopupMenu( intf_thread_t *p_intf, bool show )
             ExtensionsMenu( p_intf, submenu );
         }
 
-        menu->addMenu( submenu );
+        setMenuIcon( menu->addMenu( submenu ), RedesignIcons::MenuTools );
     }
 
     /* */
     QMenuView *plMenu = new QMenuView( menu, 25 );
     plMenu->setTitle( qtr("Playlist") );
+    setMenuIcon( plMenu->menuAction(), RedesignIcons::MenuPlaylist );
     PLModel *model = PLModel::getPLModel( p_intf );
     plMenu->setModel( model );
     connect( plMenu, &QMenuView::activated,
@@ -1135,15 +1231,15 @@ QMenu* VLCMenuBar::PopupMenu( intf_thread_t *p_intf, bool show )
     {
         QMenu *openmenu = FileMenu( p_intf, menu );
         openmenu->setTitle( qtr( "Open Media" ) );
-        menu->addMenu( openmenu );
+        setMenuIcon( menu->addMenu( openmenu ), RedesignIcons::MenuOpenMedia );
 
         menu->addSeparator();
 
         QMenu *helpmenu = HelpMenu( menu );
         helpmenu->setTitle( qtr( "Help" ) );
-        menu->addMenu( helpmenu );
+        setMenuIcon( menu->addMenu( helpmenu ), RedesignIcons::MenuHelp );
 
-        addDPStaticEntry( menu, qtr( "Quit" ), ":/menu/exit.svg",
+        addDPStaticEntry( menu, qtr( "Quit" ), RedesignIcons::MenuQuit,
                           SLOT( quit() ), "Ctrl+Q", QAction::QuitRole );
     }
     else
@@ -1195,9 +1291,9 @@ void VLCMenuBar::updateSystrayMenu( MainInterface *mi,
     VolumeEntries( p_intf, sysMenu );
     sysMenu->addSeparator();
     addDPStaticEntry( sysMenu, qtr( "&Open Media" ),
-            ":/type/file-wide.svg", SLOT( openFileDialog() ) );
+            RedesignIcons::MenuOpenFile, SLOT( openFileDialog() ) );
     addDPStaticEntry( sysMenu, qtr( "&Quit" ) ,
-            ":/menu/exit.svg", SLOT( quit() ) );
+            RedesignIcons::MenuQuit, SLOT( quit() ) );
 
     /* Set the menu */
     mi->getSysTray()->setContextMenu( sysMenu );
@@ -1624,7 +1720,8 @@ void VLCMenuBar::updateRecents( intf_thread_t *p_intf )
             }
 
             recentsMenu->addSeparator();
-            recentsMenu->addAction( qtr("&Clear"), rmrl, SLOT( clear() ) );
+            setMenuIcon( recentsMenu->addAction( qtr("&Clear"), rmrl, SLOT( clear() ) ),
+                         RedesignIcons::MenuClearRecent );
             recentsMenu->setEnabled( true );
         }
     }

@@ -44,11 +44,10 @@
 #include <QMouseEvent>
 #include <QPropertyAnimation>
 #include <QAbstractNativeEventFilter>
+#include <QPointer>
 
 class QMenu;
 class QSlider;
-class QWidgetAction;
-class SpeedControlWidget;
 struct vout_window_t;
 
 /******************** Video Widget ****************/
@@ -62,6 +61,9 @@ public:
     bool request( struct vout_window_t * );
     void release( bool forced );
     void sync( void );
+    /* The picture in host (the now-playing bar's thumb, the mini player's
+     * art), scaled to fit; NULL brings it back here */
+    void setHost( QWidget * );
 
 protected:
     QPaintEngine *paintEngine() const Q_DECL_OVERRIDE
@@ -75,6 +77,7 @@ protected:
     bool nativeEventFilter(const QByteArray &eventType, void *message, long *result) override;
 #endif
     virtual void resizeEvent(QResizeEvent *) Q_DECL_OVERRIDE;
+    bool eventFilter( QObject *, QEvent * ) Q_DECL_OVERRIDE;
     void mousePressEvent(QMouseEvent *) Q_DECL_OVERRIDE;
     void mouseMoveEvent(QMouseEvent *) Q_DECL_OVERRIDE;
     void mouseReleaseEvent(QMouseEvent *) Q_DECL_OVERRIDE;
@@ -88,6 +91,12 @@ private:
 
     QWidget *stable;
     QLayout *layout;
+    QPointer<QWidget> host;
+    QList<QPointer<QWidget> > watched;
+    QWidget *nativeVideo() const;
+    void place();
+    void follow();
+    void fitHost();
 
     bool enable_mouse_events;
 
@@ -209,8 +218,6 @@ private:
     int cachedLength;
     TimeLabel::Display displayType;
 
-    char psz_length[MSTRTIME_MAX_SIZE];
-    char psz_time[MSTRTIME_MAX_SIZE];
     void toggleTimeDisplay();
     void refresh();
 private slots:
@@ -221,30 +228,24 @@ signals:
     void broadcastRemainingTime( bool );
 };
 
-class SpeedLabel : public QLabel
+/* the rate playing: the input's (an item's :rate), else the next one's */
+float currentRate( intf_thread_t * );
+
+/* "1.00×", accent when not 1 (DESIGN_SPEC 3); a click opens the speed popover */
+class SpeedLabel : public QToolButton
 {
     Q_OBJECT
 public:
     SpeedLabel( intf_thread_t *, QWidget * );
-    virtual ~SpeedLabel();
 
-protected:
-    void mousePressEvent ( QMouseEvent * event ) Q_DECL_OVERRIDE
-    {
-        showSpeedMenu( event->pos() );
-    }
 private slots:
-    void showSpeedMenu( QPoint );
     void setRate( float );
 private:
     intf_thread_t *p_intf;
-    QMenu *speedControlMenu;
-    QString tooltipStringPattern;
-    SpeedControlWidget *speedControl;
-    QWidgetAction *widgetAction;
 };
 
 /******************** Speed Control Widgets ****************/
+/* The fine control under the speed popover's presets: any rate VLC takes */
 class SpeedControlWidget : public QFrame
 {
     Q_OBJECT
@@ -254,7 +255,6 @@ public:
 private:
     intf_thread_t* p_intf;
     QSlider* speedSlider;
-    QDoubleSpinBox* spinBox;
     int lastValue;
 
 public slots:
@@ -262,7 +262,6 @@ public slots:
 
 private slots:
     void updateRate( int );
-    void updateSpinBoxRate( double );
     void resetRate();
 };
 

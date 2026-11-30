@@ -28,6 +28,7 @@
 
 #include "dialogs/mediainfo.hpp"
 #include "input_manager.hpp"
+#include "util/theme.hpp"
 
 #include <vlc_url.h>
 
@@ -48,17 +49,19 @@ MediaInfoDialog::MediaInfoDialog( intf_thread_t *_p_intf,
 {
     isMainInputInfo = ( p_item == NULL );
 
-    if ( isMainInputInfo )
-        setWindowTitle( qtr( "Current Media Information" ) );
-    else
-        setWindowTitle( qtr( "Media Information" ) );
+    /* one title for the current media and a playlist item (2.1.4) */
+    setWindowTitle( qtr( "Media Information" ) );
     setWindowRole( "vlc-media-info" );
 
-    setWindowFlags( Qt::Window | Qt::CustomizeWindowHint |
-                    Qt::WindowCloseButtonHint | Qt::WindowMinimizeButtonHint );
+    /* a sheet: Close only (2.1.3) */
+    setWindowFlags( Qt::Window | Qt::CustomizeWindowHint | Qt::WindowTitleHint |
+                    Qt::WindowSystemMenuHint | Qt::WindowCloseButtonHint );
 
     /* TabWidgets and Tabs creation */
     infoTabW = new QTabWidget;
+    /* the dialog's minimum width keeps the four restyled tabs whole, as in
+     * stock: no scroll buttons drawn over the last one */
+    infoTabW->setUsesScrollButtons( false );
 
     MP = new MetaPanel( infoTabW, p_intf );
     infoTabW->insertTab( META_PANEL, MP, qtr( "&General" ) );
@@ -78,11 +81,14 @@ MediaInfoDialog::MediaInfoDialog( intf_thread_t *_p_intf,
     saveMetaButton = new QPushButton( qtr( "&Save Metadata" ) );
     saveMetaButton->hide();
     QPushButton *closeButton = new QPushButton( qtr( "&Close" ) );
-    closeButton->setDefault( true );
+    /* neutral (2.1.4); Enter closes through QVLCFrame either way */
 
     QLabel *uriLabel = new QLabel( qtr( "Location:" ) );
     uriLine = new QLineEdit;
     uriLine->setReadOnly( true );
+    uriLine->setFont( Theme::instance()->font( Theme::Mono ) ); /* paths are mono */
+    uriLabel->setBuddy( uriLine );
+    uriLine->setAccessibleName( qtr( "Location" ) );
 
     layout->addWidget( infoTabW, 0, 0, 1, 8 );
     layout->addWidget( uriLabel, 1, 0, 1, 1 );
@@ -91,6 +97,9 @@ MediaInfoDialog::MediaInfoDialog( intf_thread_t *_p_intf,
     layout->addWidget( closeButton, 2, 7 );
 
     BUTTONACT( closeButton, close );
+    /* the keys start on Close, not on the tabs (the first in the chain),
+     * so the active tab shows its underline (2.1.3), not the focus ring */
+    closeButton->setFocus();
 
     /* The tabs buttons are shown in the main dialog for space and cosmetics */
     BUTTONACT( saveMetaButton, saveMeta );
@@ -210,4 +219,5 @@ void MediaInfoDialog::updateURI( const QString& uri )
         location = uri;
 
     uriLine->setText( location );
+    uriLine->setCursorPosition( 0 ); /* the drive or host first, not the end */
 }

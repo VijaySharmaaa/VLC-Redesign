@@ -32,23 +32,32 @@
 #include "components/controller.hpp"
 #include "components/controller_widget.hpp"
 #include "components/interface_widgets.hpp"
+#include "components/deck_popover.hpp"
+#include "components/video_overlays.hpp"                  /* paintDeckGlass */
 #include "util/buttons/DeckButtonsLayout.hpp"
 #include "util/buttons/BrowseButton.hpp"
 #include "util/buttons/RoundButton.hpp"
 
 #include "dialogs_provider.hpp"                     /* Opening Dialogs */
+#include "main_interface.hpp"                       /* the mini player */
 #include "actions_manager.hpp"                             /* *_ACTION */
 
 #include "util/input_slider.hpp"                         /* SeekSlider */
 #include "util/customwidgets.hpp"                       /* qEventToKey */
+#include "util/theme.hpp"
 
 #include "adapters/seekpoints.hpp"
 
+
 #include <QToolButton>
+#include <QMenu>
+#include <QStyle>
+#include <QIconEngine>
 #include <QHBoxLayout>
 #include <QRegion>
 #include <QSignalMapper>
 #include <QTimer>
+#include <QVector>
 #include <QApplication>
 #include <QWindow>
 #include <QScreen>
@@ -56,7 +65,118 @@
 #include <QDesktopWidget>
 #endif
 
+#include <algorithm>                                    /* std::stable_sort */
+
+#ifdef _WIN32
+# include <windows.h>                                   /* WM_MOUSEACTIVATE */
+#endif
+
 //#define DEBUG_LAYOUT 1
+
+using namespace RedesignTokens;
+
+namespace
+{
+    class DeckIconEngine : public QIconEngine
+    {
+    public:
+        /* fixedRole: one colour in every state (the record dot's red) */
+        DeckIconEngine( const char *_name, bool _onAccent, int _fixedRole = -1 )
+            : name( QLatin1String( _name ) ), onAccent( _onAccent ), fixedRole( _fixedRole ) {}
+
+        QPixmap pixmap( const QSize &size, QIcon::Mode mode, QIcon::State state ) Q_DECL_OVERRIDE
+        {
+            Theme *t = Theme::instance();
+            if( !t )
+                return QPixmap();
+            /* on = accent glyph */
+            const Theme::ColorRole role = fixedRole >= 0 ? static_cast<Theme::ColorRole>( fixedRole )
+                : onAccent ? Theme::OnAccent
+                : state == QIcon::On ? Theme::AccentFocusRing
+                : Theme::Text2;
+            /* square glyphs, centred in a wider box (the toolbar editor's list) */
+            const int side = qMin( size.width(), size.height() );
+            const QPixmap pix = t->icon( name, role, QSize( side, side ) ).pixmap( side, side );
+            if( mode != QIcon::Disabled && pix.size() == size )
+                return pix;
+            QPixmap out( size );
+            out.fill( Qt::transparent );
+            QPainter painter( &out );
+            if( mode == QIcon::Disabled )
+                painter.setOpacity( Deck::DisabledOpacityPercent / 100. );
+            painter.drawPixmap( QRect( QPoint( ( size.width() - side ) / 2, ( size.height() - side ) / 2 ),
+                                       QSize( side, side ) ), pix );
+            return out;
+        }
+        void paint( QPainter *p, const QRect &rect, QIcon::Mode mode, QIcon::State state ) Q_DECL_OVERRIDE
+        {
+            const qreal dpr = p->device()->devicePixelRatioF();
+            QPixmap pix = pixmap( rect.size() * dpr, mode, state );
+            pix.setDevicePixelRatio( dpr );
+            p->drawPixmap( rect, pix );
+        }
+        QIconEngine *clone() const Q_DECL_OVERRIDE
+        {
+            return new DeckIconEngine( *this );
+        }
+
+    private:
+        QString name;
+        bool onAccent;
+        int fixedRole;
+    };
+
+}
+
+QIcon deckIcon( const char *name, bool onAccent )
+{
+    return QIcon( new DeckIconEngine( name, onAccent ) );
+}
+
+/* Tab follows the screen. Focus order is parenting order, and plain
+ * buttons are parented only when their group joins the layout, after the
+ * special widgets around them (createAndAddWidget). */
+static void tabInLayoutOrder( QLayout *layout, QWidget *&previous )
+{
+    for( int i = 0; i < layout->count(); i++ )
+    {
+        QLayoutItem *item = layout->itemAt( i );
+        QWidget *w = item->widget();
+        if( item->layout() )
+            tabInLayoutOrder( item->layout(), previous );
+        else if( w && w->focusPolicy() == Qt::NoFocus && w->layout() )
+            tabInLayoutOrder( w->layout(), previous );  /* volume, advanced row */
+        else if( w && ( w->focusPolicy() & Qt::TabFocus ) )
+        {
+            if( previous )
+                QWidget::setTabOrder( previous, w );
+            previous = w;
+        }
+    }
+}
+
+/* DESIGN_SPEC 3: open (accent glyph, ink 0.09 fill) while the panel or
+ * dialog the button toggles is shown. The click toggles that, so the
+ * button only mirrors it: connected after the action, sync undoes the
+ * toggle's own check. */
+static void followPanel( QAbstractButton *button, int action, QSignalMapper *mapper )
+{
+    button->setCheckable( true );
+    auto sync = [button, action]() {
+        const bool shown = THEDP->isPanelShown( action );
+        {
+            const QSignalBlocker silent( button );
+            button->setChecked( shown );
+        }
+        setStyleProperty( button, "open", shown );
+    };
+    /* toggled(), not clicked(): a screen reader's toggle emits no clicked() */
+    QObject::disconnect( button, &QAbstractButton::clicked, mapper, nullptr );
+    QObject::connect( button, &QAbstractButton::toggled, mapper, QOverload<>::of(&QSignalMapper::map) );
+    QObject::connect( THEDP, &DialogsProvider::panelShown, button, sync );
+    QObject::connect( button, &QAbstractButton::toggled, button, sync );
+    sync();
+}
 
 /**********************************************************************
  * TEH controls
@@ -73,6 +193,7 @@ AbstractController::AbstractController( intf_thread_t * _p_i, QWidget *_parent )
     p_intf = _p_i;
     advControls = NULL;
     buttonGroupLayout = NULL;
+    moreButton = NULL;
 
     /* Main action provider */
     toolbarActionsMapper = new QSignalMapper( this );
@@ -99,17 +220,22 @@ void AbstractController::setStatus( int status )
                             var_GetBool( THEMIM->getInput(), "can-rewind" ) );
 }
 
-/* Generic button setup */
-void AbstractController::setupButton( QAbstractButton *aButton )
+void setupDeckButton( intf_thread_t *p_intf, QAbstractButton *aButton )
 {
     static QSizePolicy sizePolicy( QSizePolicy::Fixed, QSizePolicy::Fixed );
     sizePolicy.setHorizontalStretch( 0 );
     sizePolicy.setVerticalStretch( 0 );
 
+    const Theme *t = Theme::instance();
     aButton->setSizePolicy( sizePolicy );
-    aButton->setFixedSize( QSize( 26, 26 ) );
-    aButton->setIconSize( QSize( 20, 20 ) );
-    aButton->setFocusPolicy( Qt::NoFocus );
+    aButton->setFixedSize( QSize( t->metric( Theme::IconButton ), t->metric( Theme::IconButton ) ) );
+    aButton->setIconSize( QSize( t->metric( Theme::IconGlyph ), t->metric( Theme::IconGlyph ) ) );
+    /* Tab reaches it; Space stays the play/pause hotkey (ButtonKeys) */
+    aButton->setFocusPolicy( Qt::TabFocus );
+    aButton->setProperty( "role", "deck" );
+    /* the tooltip gets the hotkey property's shortcut; Space and Enter are
+     * MainInterface's ButtonKeys */
+    watchHotkey( p_intf, aButton );
 }
 
 /* Open the generic config line for the toolbar, parse it
@@ -191,13 +317,25 @@ void AbstractController::createAndAddWidget( QBoxLayout *controlLayout_,
         QWidget *widg = createWidget( i_type, i_option );
         if( !widg ) return;
 
+        /* The items a narrow deck moves to its More menu (fitDeck), the
+         * lowest rank first: the expert row, the expert controls, then
+         * DESIGN_SPEC 3's "*" items. Stop stays at every width (the
+         * owner's I1 decision) */
+        static const buttonType_e dropOrder[] = {
+            ADVANCED_CONTROLLER, FRAME_BUTTON, ATOB_BUTTON, SNAPSHOT_BUTTON,
+            ASPECT_RATIO_COMBOBOX, RECORD_BUTTON, SPEED_LABEL, MINIPLAYER_BUTTON,
+            RANDOM_BUTTON, LOOP_BUTTON, FULLSCREEN_BUTTON };
+        for( size_t i = 0; i < sizeof( dropOrder ) / sizeof( *dropOrder ); i++ )
+            if( dropOrder[i] == i_type )
+                widg->setProperty( "deckRank", (int)i + 1 );
+
         /* Buttons */
         if( i_type < BUTTON_MAX )
         {
             if( !buttonGroupLayout )
             {
                 buttonGroupLayout = new QHBoxLayout;
-
+                buttonGroupLayout->setSpacing( Theme::instance()->px( Deck::Gap ) );
             }
             buttonGroupLayout->addWidget( widg );
         }
@@ -210,10 +348,13 @@ void AbstractController::createAndAddWidget( QBoxLayout *controlLayout_,
 
 #define BUTTON_SET_BAR( a_button ) \
     a_button->setToolTip( qtr( tooltipL[button] ) ); \
-    a_button->setIcon( QIcon( iconL[button] ) );
+    a_button->setAccessibleName( qtr( nameL[button] ) ); \
+    a_button->setProperty( "hotkey", QByteArray( hotkeyL[button] ) ); \
+    a_button->setIcon( deckIcon( deckIconL[button] ) );
 #define BUTTON_SET_BAR2( button, image, tooltip ) \
     button->setToolTip( tooltip );          \
-    button->setIcon( QIcon( ":/"#image ".svg" ) );
+    button->setAccessibleName( tooltip );   \
+    button->setIcon( deckIcon( RedesignIcons::image ) );
 
 #define ENABLE_ON_VIDEO( a ) \
     connect( THEMIM->getIM(), &InputManager::voutChanged, a, &QToolButton::setEnabled ); \
@@ -318,10 +459,12 @@ QWidget *AbstractController::createWidget( buttonType_e button, int options )
         break;
     case EXTENDED_BUTTON:{
         NORMAL_BUTTON( EXTENDED );
+        followPanel( EXTENDEDButton, EXTENDED_ACTION, toolbarActionsMapper );
         }
         break;
     case PLAYLIST_BUTTON:{
         NORMAL_BUTTON( PLAYLIST );
+        followPanel( PLAYLISTButton, PLAYLIST_ACTION, toolbarActionsMapper );
         }
         break;
     case SNAPSHOT_BUTTON:{
@@ -337,6 +480,9 @@ QWidget *AbstractController::createWidget( buttonType_e button, int options )
         toolbarActionsMapper->setMapping( recordButton, RECORD_ACTION );
         connect( THEMIM->getIM(), &InputManager::recordingStateChanged, recordButton, &QToolButton::setChecked );
         BUTTON_SET_BAR(  recordButton );
+        /* the design's red dot; recording fills the button (theme.cpp) */
+        recordButton->setIcon( QIcon( new DeckIconEngine( deckIconL[button], false, Theme::Error ) ) );
+        recordButton->setProperty( "record", true );
         ENABLE_ON_INPUT( recordButton );
         widget = recordButton;
         }
@@ -344,8 +490,11 @@ QWidget *AbstractController::createWidget( buttonType_e button, int options )
     case ATOB_BUTTON: {
         AtoB_Button *ABButton = new AtoB_Button;
         setupButton( ABButton );
-        ABButton->setShortcut( qtr("Shift+L") );
+        /* Shift+L is the main window's (MainInterface): it works with the
+         * deck hidden; hotkeyL keeps it in the tooltip */
+        ABButton->setCheckable( true );
         BUTTON_SET_BAR( ABButton );
+        /* an icon as the other deck buttons, accent while a point is set */
         ENABLE_ON_INPUT( ABButton );
         connect( ABButton, &AtoB_Button::clicked, toolbarActionsMapper, QOverload<>::of(&QSignalMapper::map) );
         toolbarActionsMapper->setMapping( ABButton, ATOB_ACTION );
@@ -384,8 +533,7 @@ QWidget *AbstractController::createWidget( buttonType_e button, int options )
         b_special = true;
     case VOLUME:
         {
-            SoundWidget *snd = new SoundWidget( this, p_intf, b_shiny, b_special );
-            widget = snd;
+            widget = new SoundWidget( this, p_intf, b_shiny, b_special );
         }
         break;
     case TIME_LABEL:
@@ -396,11 +544,11 @@ QWidget *AbstractController::createWidget( buttonType_e button, int options )
         break;
     case SPLITTER:
         {
+            const Theme *t = Theme::instance();
             QFrame *line = new QFrame;
-            line->setFrameShape( QFrame::VLine );
-            line->setFrameShadow( QFrame::Raised );
-            line->setLineWidth( 0 );
-            line->setMidLineWidth( 1 );
+            line->setProperty( "role", "deckSeparator" );
+            line->setFixedSize( Size::Hairline + 2 * t->px( Deck::SeparatorMargin ),
+                                t->px( Deck::SeparatorH ) );
             widget = line;
         }
         break;
@@ -449,6 +597,8 @@ QWidget *AbstractController::createWidget( buttonType_e button, int options )
         LoopButton *loopButton = new LoopButton;
         setupButton( loopButton );
         loopButton->setToolTip( qtr( "Click to toggle between loop all, loop one and no loop") );
+        loopButton->setAccessibleName( qtr( nameL[button] ) );
+        loopButton->setProperty( "hotkey", QByteArray( hotkeyL[button] ) );
         loopButton->setCheckable( true );
         {
             int i_state = NORMAL;
@@ -484,17 +634,80 @@ QWidget *AbstractController::createWidget( buttonType_e button, int options )
         }
         break;
     case ASPECT_RATIO_COMBOBOX:
-        widget = new AspectRatioComboBox( p_intf );
-        widget->setMinimumHeight( 26 );
+        {
+            AspectRatioBadge *aspect = new AspectRatioBadge( p_intf );
+            setupButton( aspect );
+            widget = aspect;
+        }
         break;
     case SPEED_LABEL:
-        widget = new SpeedLabel( p_intf, this );
+        {
+            SpeedLabel *speedLabel = new SpeedLabel( p_intf, this );
+            speedLabel->setFixedHeight( Theme::instance()->metric( Theme::IconButton ) );
+            speedLabel->setFocusPolicy( Qt::TabFocus );
+            widget = speedLabel;
+        }
         break;
     case TIME_LABEL_ELAPSED:
-        widget = new TimeLabel( p_intf, TimeLabel::Elapsed );
-        break;
     case TIME_LABEL_REMAINING:
-        widget = new TimeLabel( p_intf, TimeLabel::Remaining );
+        {
+            TimeLabel *timeLabel = new TimeLabel( p_intf, button == TIME_LABEL_ELAPSED
+                                                  ? TimeLabel::Elapsed : TimeLabel::Remaining );
+            timeLabel->setProperty( "role", "deckTime" );
+            timeLabel->setFont( Theme::instance()->font( Theme::Meta ) );
+            if( button == TIME_LABEL_ELAPSED )
+                timeLabel->setAlignment( Qt::AlignLeft | Qt::AlignVCenter );
+            widget = timeLabel;
+        }
+        break;
+    case TRACKS_BUTTON: {
+        QToolButton *tracksButton = new QToolButton;
+        setupButton( tracksButton );
+        BUTTON_SET_BAR( tracksButton );
+        /* on while a subtitle track shows (SCREEN_INVENTORY 1.3.3) */
+        tracksButton->setCheckable( true );
+        tracksButton->setProperty( "tracks", true );   /* addMoreEntry */
+        ENABLE_ON_INPUT( tracksButton );
+        intf_thread_t *intf = p_intf;
+        /* our own state changes are silent: toggled() is then the user's,
+         * a click or a screen reader's toggle (which emits no clicked()) */
+        auto sync = [intf, tracksButton]() {
+            /* open: the accent stays while a track is picked in it */
+            if( tracksButton->property( "open" ).toBool() )
+                return;
+            input_thread_t *p_input = MainInputManager::getInstance( intf )->getInput();
+            const QSignalBlocker silent( tracksButton );
+            tracksButton->setChecked( p_input && var_GetInteger( p_input, "spu-es" ) >= 0 );
+        };
+        connect( THEMIM->getIM(), &InputManager::esChanged, tracksButton, sync );
+        connect( THEMIM, &MainInputManager::inputChanged, tracksButton, sync );
+        sync();
+        connect( tracksButton, &QToolButton::toggled, tracksButton, [intf, tracksButton, sync]() {
+            {
+                const QSignalBlocker silent( tracksButton );
+                tracksButton->setChecked( true );  /* open: accent glyph */
+            }
+            QWidget *popover = showTracksPopover( intf, tracksButton );
+            if( popover )
+                connect( popover, &QObject::destroyed, tracksButton, sync );
+            else
+                sync();
+        } );
+        widget = tracksButton;
+        }
+        break;
+    case MINIPLAYER_BUTTON: {
+        QToolButton *miniButton = new QToolButton;
+        setupButton( miniButton );
+        BUTTON_SET_BAR( miniButton );
+        /* the main window owns the mini player (not an ActionsManager action) */
+        intf_thread_t *intf = p_intf;
+        connect( miniButton, &QToolButton::clicked, miniButton, [intf]() {
+            if( intf->p_sys->p_mi )
+                QMetaObject::invokeMethod( intf->p_sys->p_mi, "toggleMiniPlayer" );
+        } );
+        widget = miniButton;
+        }
         break;
     default:
         msg_Warn( p_intf, "This should not happen %i", button );
@@ -530,8 +743,13 @@ void AbstractController::applyAttributes( QToolButton *tmpButton, bool b_flat, b
             tmpButton->setAutoRaise( b_flat );
         if( b_big )
         {
-            tmpButton->setFixedSize( QSize( 32, 32 ) );
-            tmpButton->setIconSize( QSize( 26, 26 ) );
+            const Theme *t = Theme::instance();
+            const int size = t->metric( Theme::PlayDeck ), glyph = t->px( Deck::PlayGlyph );
+            tmpButton->setFixedSize( QSize( size, size ) );
+            tmpButton->setIconSize( QSize( glyph, glyph ) );
+            PlayButton *play = qobject_cast<PlayButton *>( tmpButton );
+            if( play )
+                play->setRound( true );
         }
     }
 }
@@ -551,13 +769,13 @@ QFrame *AbstractController::discFrame()
 
     QToolButton *prevSectionButton = new QToolButton( chapFrame );
     setupButton( prevSectionButton );
-    BUTTON_SET_BAR2( prevSectionButton, toolbar/dvd_prev,
+    BUTTON_SET_BAR2( prevSectionButton, IconPrevSection,
             qtr("Previous Chapter/Title" ) );
     chapLayout->addWidget( prevSectionButton );
 
     QToolButton *nextSectionButton = new QToolButton( chapFrame );
     setupButton( nextSectionButton );
-    BUTTON_SET_BAR2( nextSectionButton, toolbar/dvd_next,
+    BUTTON_SET_BAR2( nextSectionButton, IconNextSection,
             qtr("Next Chapter/Title" ) );
     chapLayout->addWidget( nextSectionButton );
 
@@ -571,7 +789,7 @@ QFrame *AbstractController::discFrame()
     QToolButton *menuButton = new QToolButton( menuFrame );
     setupButton( menuButton );
     menuLayout->addWidget( menuButton );
-    BUTTON_SET_BAR2( menuButton, toolbar/dvd_menu, qtr( "Menu" ) );
+    BUTTON_SET_BAR2( menuButton, IconDiscMenu, qtr( "Menu" ) );
 
     discLayout->addWidget( menuFrame );
     menuFrame->hide();
@@ -602,7 +820,7 @@ QFrame *AbstractController::telexFrame()
     /* On/Off button */
     QToolButton *telexOn = new QToolButton;
     setupButton( telexOn );
-    BUTTON_SET_BAR2( telexOn, toolbar/tv, qtr( "Teletext Activation" ) );
+    BUTTON_SET_BAR2( telexOn, IconTeletext, qtr( "Teletext Activation" ) );
     telexOn->setEnabled( false );
     telexOn->setCheckable( true );
 
@@ -615,7 +833,7 @@ QFrame *AbstractController::telexFrame()
     /* Transparency button */
     QToolButton *telexTransparent = new QToolButton;
     setupButton( telexTransparent );
-    BUTTON_SET_BAR2( telexTransparent, toolbar/tvtelx,
+    BUTTON_SET_BAR2( telexTransparent, IconTeletextTransparent,
                      qtr( "Toggle Transparency" ) );
     telexTransparent->setEnabled( false );
     telexTransparent->setCheckable( true );
@@ -691,6 +909,205 @@ QFrame *AbstractController::telexFrame()
 #undef ENABLE_ON_VIDEO
 #undef ENABLE_ON_INPUT
 
+/* the deck's widgets in the order on screen */
+static void deckWidgets( QLayout *layout, QList<QWidget *> &out )
+{
+    for( int i = 0; i < layout->count(); i++ )
+    {
+        QLayoutItem *item = layout->itemAt( i );
+        if( item->layout() )
+            deckWidgets( item->layout(), out );
+        else if( item->widget() )
+            out << item->widget();
+    }
+}
+
+QList<QWidget *> AbstractController::rankedItems() const
+{
+    QList<QWidget *> all, items;
+    deckWidgets( layout(), all );
+    /* not one its owner hid (the Advanced Controls toggle) */
+    foreach( QWidget *w, all )
+        if( w->property( "deckRank" ).toInt() > 0
+            && ( !w->isHidden() || w->property( "deckDropped" ).toBool() ) )
+            items << w;
+    std::stable_sort( items.begin(), items.end(), []( QWidget *a, QWidget *b ) {
+        return a->property( "deckRank" ).toInt() < b->property( "deckRank" ).toInt();
+    } );
+    return items;
+}
+
+void AbstractController::addMoreButton( QBoxLayout *row )
+{
+    moreButton = new QToolButton;
+    setupButton( moreButton );
+    moreButton->setIcon( deckIcon( RedesignIcons::IconMore ) );
+    moreButton->setAccessibleName( qtr( "More" ) );
+    moreButton->setToolTip( qtr( "More controls" ) );
+    /* opened from clicked, so Space and Enter (ButtonKeys) open it too */
+    QMenu *menu = new QMenu( moreButton );
+    connect( moreButton, &QToolButton::clicked, this, [this, menu]() {
+        buildMoreMenu( menu );
+        menu->exec( popupPos( moreButton, menu->sizeHint() ) );
+    } );
+    moreButton->hide();
+    row->addWidget( moreButton );
+}
+
+/* the space an item takes beside its neighbours: the spacing of the layout
+ * holding it (a button group's gap, row 1's none), -1 when not found */
+static int itemGap( QLayout *layout, QWidget *w )
+{
+    if( layout->indexOf( w ) >= 0 )
+        return qMax( layout->spacing(), 0 );
+    for( int i = 0; i < layout->count(); i++ )
+    {
+        QLayout *sub = layout->itemAt( i )->layout();
+        const int gap = sub ? itemGap( sub, w ) : -1;
+        if( gap >= 0 )
+            return gap;
+    }
+    return -1;
+}
+
+/* the deck's rows: a column of row layouts (the deck, the immersive bar's
+ * seek row and deck), or one row */
+static QList<QLayout *> deckRows( QLayout *top )
+{
+    QList<QLayout *> rows;
+    QBoxLayout *column = qobject_cast<QBoxLayout *>( top );
+    if( column && column->direction() == QBoxLayout::TopToBottom )
+    {
+        for( int i = 0; i < column->count(); i++ )
+            if( column->itemAt( i )->layout() )
+                rows << column->itemAt( i )->layout();
+    }
+    if( rows.isEmpty() )
+        rows << top;
+    return rows;
+}
+
+void AbstractController::fitDeck( int room )
+{
+    if( !moreButton )
+        return;
+    /* a hide refreshes the top layout's hint only, not its rows' (the
+     * button groups): activate, or the widths read here are stale */
+    layout()->activate();
+    const int moreWidth = moreButton->width() + qMax( itemGap( layout(), moreButton ), 0 );
+    const QList<QWidget *> items = rankedItems();
+    const QList<QLayout *> rows = deckRows( layout() );
+    if( rows.first() != layout() )
+    {
+        const QMargins pad = layout()->contentsMargins();
+        room -= pad.left() + pad.right();
+    }
+    /* each row's width with every item shown and no More button */
+    QVector<int> width( rows.count() ), rowOf( items.count() );
+    int moreRow = 0;
+    for( int r = 0; r < rows.count(); r++ )
+    {
+        QList<QWidget *> row;
+        deckWidgets( rows.at( r ), row );
+        width[r] = rows.at( r )->sizeHint().width();
+        if( row.contains( moreButton ) )
+        {
+            moreRow = r;
+            if( !moreButton->isHidden() )
+                width[r] -= moreWidth;
+        }
+        for( int i = 0; i < items.count(); i++ )
+            if( row.contains( items.at( i ) ) )
+            {
+                rowOf[i] = r;
+                if( items.at( i )->isHidden() )
+                    width[r] += items.at( i )->sizeHint().width()
+                                + itemGap( rows.at( r ), items.at( i ) );
+            }
+    }
+    /* drop the lowest ranks of each row too wide, until it (and More, in
+     * its row) fits; again while a drop brings More to a row that fit */
+    QVector<bool> drop( items.count(), false );
+    int dropped = 0;
+    for( bool changed = true; changed; )
+    {
+        changed = false;
+        for( int i = 0; i < items.count(); i++ )
+        {
+            const int r = rowOf[i];
+            const bool more = r == moreRow && ( dropped > 0 || width[r] > room );
+            if( drop[i] || width[r] + ( more ? moreWidth : 0 ) <= room )
+                continue;
+            drop[i] = true;
+            dropped++;
+            changed = true;
+            width[r] -= items.at( i )->sizeHint().width() + itemGap( rows.at( r ), items.at( i ) );
+        }
+    }
+    for( int i = 0; i < items.count(); i++ )
+    {
+        QWidget *w = items.at( i );
+        w->setProperty( "deckDropped", drop[i] );
+        if( w->isHidden() != drop[i] )
+            w->setVisible( !drop[i] );
+    }
+    if( moreButton->isHidden() != ( dropped == 0 ) )
+        moreButton->setVisible( dropped > 0 );
+    layout()->activate();   /* fresh hints for compactWidth */
+}
+
+/* One entry for a deck button: its name, shortcut or value, state and
+ * click; the aspect ratio badge brings its own choices */
+static void addMoreEntry( intf_thread_t *p_intf, QMenu *menu, QWidget *item,
+                          QToolButton *more )
+{
+    QAbstractButton *button = qobject_cast<QAbstractButton *>( item );
+    if( !button || ( button->isHidden() && !button->property( "deckDropped" ).toBool() ) )
+        return;     /* separators; reverse while it cannot play backwards */
+    QString key = hotkeyText( p_intf, button->property( "hotkey" ).toByteArray().constData() );
+    AspectRatioBadge *aspect = qobject_cast<AspectRatioBadge *>( button );
+    if( key.isEmpty() && ( aspect || qobject_cast<SpeedLabel *>( button ) ) )
+        key = button->text();   /* the aspect ratio, the rate */
+    QAction *action = menu->addAction( button->icon(), key.isEmpty() ? button->accessibleName()
+                                       : button->accessibleName() + '\t' + key );
+    action->setEnabled( button->isEnabled() );
+    if( aspect )
+        action->setMenu( aspect->ratios() );
+    else if( qobject_cast<SpeedLabel *>( button ) )
+        /* their popovers point at the button on screen: More */
+        QObject::connect( action, &QAction::triggered, more,
+                          [p_intf, more]() { showSpeedPopover( p_intf, more ); } );
+    else if( button->property( "tracks" ).toBool() )
+        QObject::connect( action, &QAction::triggered, more,
+                          [p_intf, more]() { showTracksPopover( p_intf, more ); } );
+    else
+    {
+        action->setCheckable( button->isCheckable() );
+        action->setChecked( button->isChecked() );
+        QObject::connect( action, &QAction::triggered, button, &QAbstractButton::click );
+    }
+}
+
+/* the dropped items in the order on screen; the expert row's one by one */
+void AbstractController::buildMoreMenu( QMenu *menu )
+{
+    menu->clear();
+    QList<QWidget *> all;
+    deckWidgets( layout(), all );
+    foreach( QWidget *w, all )
+    {
+        if( !w->property( "deckDropped" ).toBool() )
+            continue;
+        QList<QWidget *> row;
+        if( w == advControls )
+            deckWidgets( advControls->layout(), row );
+        else
+            row << w;
+        foreach( QWidget *item, row )
+            addMoreEntry( p_intf, menu, item, moreButton );
+    }
+}
+
 #include <QHBoxLayout>
 /*****************************
  * DA Control Widget !
@@ -701,13 +1118,17 @@ ControlsWidget::ControlsWidget( intf_thread_t *_p_i,
                                 AbstractController( _p_i, _parent )
 {
     RTL_UNAFFECTED_WIDGET
+    /* shrinks to minimumSizeHint, not to its full width */
+    setSizePolicy( QSizePolicy::Expanding, QSizePolicy::Fixed );
     /* advanced Controls handling */
     b_advancedVisible = b_advControls;
 #ifdef DEBUG_LAYOUT
     setStyleSheet( "background: red ");
 #endif
+    const Theme *t = Theme::instance();
     controlLayout = new QVBoxLayout( this );
-    controlLayout->setContentsMargins( 3, 1, 0, 1 );
+    controlLayout->setContentsMargins( t->px( Deck::PadX ), t->px( Deck::RowGap ),
+                                       t->px( Deck::PadX ), t->px( Deck::PadBottom ) );
     controlLayout->setSpacing( 0 );
     QHBoxLayout *controlLayout1 = new QHBoxLayout;
     controlLayout1->setSpacing( 0 ); controlLayout1->setContentsMargins( 0, 0, 0, 0 );
@@ -717,18 +1138,60 @@ ControlsWidget::ControlsWidget( intf_thread_t *_p_i,
     parseAndCreate( line1, controlLayout1 );
 
     QHBoxLayout *controlLayout2 = new QHBoxLayout;
-    controlLayout2->setSpacing( 0 ); controlLayout2->setContentsMargins( 0, 0, 0, 0 );
+    controlLayout2->setSpacing( t->px( Deck::Gap ) );
+    controlLayout2->setContentsMargins( 0, 0, 0, 0 );
     QString line2 = getSettings()->value( "MainWindow/MainToolbar2", MAIN_TB2_DEFAULT )
                                         .toString();
     parseAndCreate( line2, controlLayout2 );
-
-    grip = new QSizeGrip( this );
-    controlLayout2->addWidget( grip, 0, Qt::AlignBottom|Qt::AlignRight );
+    addMoreButton( controlLayout2 );
 
     if( !b_advancedVisible && advControls ) advControls->hide();
 
     controlLayout->addLayout( controlLayout1 );
     controlLayout->addLayout( controlLayout2 );
+    QWidget *previous = NULL;
+    tabInLayoutOrder( controlLayout, previous );
+}
+
+int ControlsWidget::compactWidth() const
+{
+    /* the hint, not the minimum: below it the volume squeezes its label;
+     * the widest row with all its ranked items in More */
+    const QList<QWidget *> items = rankedItems();
+    int width = 0;
+    foreach( QLayout *rowLayout, deckRows( layout() ) )
+    {
+        QList<QWidget *> row;
+        deckWidgets( rowLayout, row );
+        int rowWidth = rowLayout->sizeHint().width();
+        foreach( QWidget *w, items )
+            if( !w->isHidden() && row.contains( w ) )
+                rowWidth -= w->sizeHint().width() + itemGap( rowLayout, w );
+        if( !items.isEmpty() && moreButton->isHidden() && row.contains( moreButton ) )
+            rowWidth += moreButton->width() + itemGap( rowLayout, moreButton );
+        width = qMax( width, rowWidth );
+    }
+    const QMargins pad = layout()->contentsMargins();
+    return width + pad.left() + pad.right();
+}
+
+QSize ControlsWidget::minimumSizeHint() const
+{
+    return QSize( compactWidth(), AbstractController::minimumSizeHint().height() );
+}
+
+void ControlsWidget::resizeEvent( QResizeEvent *e )
+{
+    AbstractController::resizeEvent( e );
+    fitDeck( width() );
+}
+
+/* and when its content changes width (the expert row, the aspect badge) */
+bool ControlsWidget::event( QEvent *e )
+{
+    if( e->type() == QEvent::LayoutRequest )
+        fitDeck( width() );
+    return AbstractController::event( e );
 }
 
 bool ControlsWidget::advancedAvailable()
@@ -741,6 +1204,10 @@ void ControlsWidget::toggleAdvanced()
     if( !advControls ) return;
 
     advControls->setVisible( !b_advancedVisible );
+    /* its own state now: fitDeck takes it again only while it shows */
+    advControls->setProperty( "deckDropped", false );
+    /* now: the caller's window minimum reads compactWidth's row hints */
+    fitDeck( width() );
     b_advancedVisible = !b_advancedVisible;
     emit advancedControlsToggled( b_advancedVisible );
 }
@@ -773,8 +1240,15 @@ InputControlsWidget::InputControlsWidget( intf_thread_t *_p_i, QWidget *_parent 
     setStyleSheet( "background: green ");
 #endif
 
+    /* the seek row: elapsed, slider, remaining (DESIGN_SPEC 3) */
+    const Theme *t = Theme::instance();
+    controlLayout->setContentsMargins( t->px( Deck::PadX ), t->px( Deck::PadTop ), t->px( Deck::PadX ), 0 );
+    controlLayout->setSpacing( t->px( Deck::SeekRowGap ) );
+
     QString line = getSettings()->value( "MainWindow/InputToolbar", INPT_TB_DEFAULT ).toString();
     parseAndCreate( line, controlLayout );
+    QWidget *previous = NULL;
+    tabInLayoutOrder( controlLayout, previous );
 }
 /**********************************************************************
  * Fullscrenn control widget
@@ -795,34 +1269,54 @@ FullscreenControllerWidget::FullscreenControllerWidget( intf_thread_t *_p_i, QWi
     b_fullscreen        = false;
     i_hide_timeout      = 1;
     i_screennumber      = -1;
+    b_keysTaken         = false;
 
     vout.clear();
 
-    setWindowFlags( Qt::Tool | Qt::FramelessWindowHint | Qt::X11BypassWindowManagerHint );
+    /* the immersive bar's glass (paintEvent): rounded, no square shadow */
+    setWindowFlags( Qt::Tool | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint
+                    | Qt::X11BypassWindowManagerHint );
+    setAttribute( Qt::WA_TranslucentBackground );
     setAttribute( Qt::WA_ShowWithoutActivating );
     setMinimumWidth( FSC_WIDTH );
     isWideFSC = false;
 
-    setFrameShape( QFrame::StyledPanel );
-    setFrameStyle( QFrame::Sunken );
+    setFrameShape( QFrame::NoFrame );
     setSizePolicy( QSizePolicy::Minimum, QSizePolicy::Minimum );
 
+    /* the deck's own padding and gaps, as ControlsWidget's */
+    const Theme *t = Theme::instance();
     QVBoxLayout *controlLayout2 = new QVBoxLayout( this );
-    controlLayout2->setContentsMargins( 4, 6, 4, 2 );
+    controlLayout2->setContentsMargins( 0, 0, 0, 0 );
+    controlLayout2->setSpacing( 0 );
 
     /* First line */
     InputControlsWidget *inputC = new InputControlsWidget( p_intf, this );
     controlLayout2->addWidget( inputC );
 
     controlLayout = new QHBoxLayout;
+    controlLayout->setContentsMargins( t->px( Deck::PadX ), t->px( Deck::RowGap ),
+                                       t->px( Deck::PadX ), t->px( Deck::PadBottom ) );
+    controlLayout->setSpacing( t->px( Deck::Gap ) );
     QString line = getSettings()->value( "MainWindow/FSCtoolbar", FSC_TB_DEFAULT ).toString();
     parseAndCreate( line, controlLayout );
+    addMoreButton( controlLayout );
     controlLayout2->addLayout( controlLayout );
+    /* Tab reaches it (takeFocus): in the order on screen, as the deck */
+    QWidget *previous = NULL;
+    tabInLayoutOrder( controlLayout, previous );
 
     /* hiding timer */
     p_hideTimer = new QTimer( this );
     p_hideTimer->setSingleShot( true );
-    connect( p_hideTimer, &QTimer::timeout, this, &FullscreenControllerWidget::hideFSC );
+    /* not with one of its popovers or menus open, as the immersive bar:
+     * they point at its buttons; it looks again after another idle time */
+    connect( p_hideTimer, &QTimer::timeout, this, [this]() {
+        if( QApplication::activePopupWidget() )
+            planHideFSC();
+        else
+            hideFSC();
+    } );
 
     /* slow hiding timer */
 #if HAVE_TRANSPARENCY
@@ -865,6 +1359,12 @@ FullscreenControllerWidget::~FullscreenControllerWidget()
 
 void FullscreenControllerWidget::restoreFSC()
 {
+    /* the deck within its screen (less the margins centerFSC leaves), the
+     * rest in its More menu */
+    if( targetScreen() >= 0 )
+        fitDeck( QGuiApplication::screens()[ targetScreen() ]->geometry().width()
+                 - ( isWideFSC ? 0 : 2 * Theme::instance()->px( VideoOverlay::ImmersiveMargin ) ) );
+
     if( !isWideFSC )
     {
         /* Restore half-bar and re-centre if needed */
@@ -881,8 +1381,10 @@ void FullscreenControllerWidget::restoreFSC()
             wh->setScreen(QGuiApplication::screens()[targetScreen()]);
         }
 
+        /* all of it: a position saved for a shorter bar (an older deck, a
+         * smaller scale) would push its bottom row off the screen */
         if( currentRes == screenRes &&
-            currentRes.contains( previousPosition, true ) )
+            currentRes.contains( QRect( previousPosition, size() ) ) )
         {
             /* Restore to the last known position */
             move( previousPosition );
@@ -907,9 +1409,11 @@ void FullscreenControllerWidget::centerFSC( int number )
 {
     QRect currentRes = QGuiApplication::screens()[ number ]->geometry();
 
-    /* screen has changed, calculate new position */
+    /* screen has changed, calculate new position: off the bottom edge as
+     * the immersive bar is off the video's */
     QPoint pos = QPoint( currentRes.x() + (currentRes.width() / 2) - (width() / 2),
-            currentRes.y() + currentRes.height() - height());
+            currentRes.y() + currentRes.height() - height()
+            - Theme::instance()->px( VideoOverlay::ImmersiveMargin ) );
     move( pos );
 }
 
@@ -933,15 +1437,22 @@ void FullscreenControllerWidget::showFSC()
 void FullscreenControllerWidget::planHideFSC()
 {
     vlc_mutex_lock( &lock );
-    int i_timeout = i_hide_timeout;
+    /* the immersive bar's idle time at least; a longer mouse-hide-timeout
+     * still counts */
+    int i_timeout = std::max( i_hide_timeout,
+                              RedesignTokens::Motion::ImmersiveIdle );
     vlc_mutex_unlock( &lock );
 
     p_hideTimer->start( i_timeout );
 
 #if HAVE_TRANSPARENCY
-    b_slow_hide_begin = true;
-    i_slow_hide_timeout = i_timeout;
-    p_slowHideTimer->start( i_slow_hide_timeout / 2 );
+    /* then its fade, in the last of that time (none with reduced motion) */
+    i_slow_hide_timeout = Theme::instance()->duration( Theme::ImmersiveFade );
+    b_slow_hide_begin = i_slow_hide_timeout > 0;
+    if( b_slow_hide_begin )
+        p_slowHideTimer->start( i_timeout - i_slow_hide_timeout );
+    else
+        p_slowHideTimer->stop();
 #endif
 }
 
@@ -953,13 +1464,15 @@ void FullscreenControllerWidget::planHideFSC()
 void FullscreenControllerWidget::slowHideFSC()
 {
 #if HAVE_TRANSPARENCY
-    if( b_slow_hide_begin )
+    if( b_slow_hide_begin && QApplication::activePopupWidget() )
+        planHideFSC();   /* no fade either: see p_hideTimer */
+    else if( b_slow_hide_begin )
     {
         b_slow_hide_begin = false;
 
         p_slowHideTimer->stop();
-        /* the last part of time divided to 100 pieces */
-        p_slowHideTimer->start( (int)( i_slow_hide_timeout / 2 / ( windowOpacity() * 100 ) ) );
+        /* the fade time in steps of 0.02 */
+        p_slowHideTimer->start( (int)( i_slow_hide_timeout / ( windowOpacity() * 50 ) ) );
 
     }
     else
@@ -983,6 +1496,12 @@ void FullscreenControllerWidget::updateFullwidthGeometry( int number )
     setMinimumWidth( screenGeometry.width() );
     setGeometry( screenGeometry.x(), screenGeometry.y() + screenGeometry.height() - height(), screenGeometry.width(), height() );
     adjustSize();
+}
+
+/* docked full width at the screen's bottom, square; floating, rounded */
+void FullscreenControllerWidget::paintEvent( QPaintEvent * )
+{
+    paintDeckGlass( this, isWideFSC ? 0 : Theme::instance()->metric( Theme::RadiusTile ) );
 }
 
 void FullscreenControllerWidget::toggleFullwidth()
@@ -1088,8 +1607,31 @@ bool FullscreenControllerWidget::eventFilter( QObject *watched, QEvent *event )
         if ( !wParent->isActiveWindow() && !isActiveWindow() )
             hideFSC();
     }
+    /* Tab in full screen: the keys into the controller, as in the
+     * immersive bar (Esc gives them back) */
+    if ( watched == wParent && event->type() == QEvent::KeyPress )
+    {
+        const QKeyEvent *ke = static_cast<QKeyEvent *>( event );
+        if ( ke->key() == Qt::Key_Tab && ke->modifiers() == Qt::NoModifier && takeFocus() )
+            return true;
+    }
 
     return AbstractController::eventFilter( watched, event );
+}
+
+bool FullscreenControllerWidget::nativeEvent( const QByteArray &type, void *message, long *result )
+{
+#ifdef _WIN32
+    /* a click is not a request for the keys: the video keeps them (Tab
+     * still gives them to the controller, takeFocus) */
+    MSG *msg = static_cast<MSG *>( message );
+    if( msg->message == WM_MOUSEACTIVATE )
+    {
+        *result = MA_NOACTIVATE;
+        return true;
+    }
+#endif
+    return AbstractController::nativeEvent( type, message, result );
 }
 
 /**
@@ -1186,7 +1728,37 @@ void FullscreenControllerWidget::leaveEvent( QEvent *event )
  */
 void FullscreenControllerWidget::keyPressEvent( QKeyEvent *event )
 {
+    if ( event->key() == Qt::Key_Escape && b_keysTaken )
+    {
+        /* Tab gave it the keys: hand them back to the video, then Esc does
+         * what it does there (leaves full screen by default), as in stock */
+        hideFSC();
+        parentWidget()->activateWindow();
+    }
     emit keyPressed( event );
+}
+
+/* Shows it and gives the keys to its first control */
+bool FullscreenControllerWidget::takeFocus()
+{
+    vlc_mutex_lock( &lock );
+    const bool b_fs = b_fullscreen;
+    vlc_mutex_unlock( &lock );
+    if ( !b_fs )
+        return false;
+    QWidget *w = firstTabStop( this );
+    if ( !w )
+        return false;
+    /* no hide while it has the keys: the mouse plans one again */
+    p_hideTimer->stop();
+#if HAVE_TRANSPARENCY
+    p_slowHideTimer->stop();
+#endif
+    showFSC();
+    w->setFocus( Qt::TabFocusReason );
+    activateWindow();
+    b_keysTaken = true;
+    return true;
 }
 
 /* */

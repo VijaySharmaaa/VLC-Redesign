@@ -29,6 +29,7 @@
 #include "qt.hpp"
 #include "dialogs/help.hpp"
 #include "util/qt_dirs.hpp"
+#include "util/theme.hpp"
 
 #include <vlc_about.h>
 #include <vlc_intf_strings.h>
@@ -37,12 +38,15 @@
 # include <vlc_update.h>
 #endif
 
+#include <QApplication>
 #include <QTextBrowser>
+#include <QTextDocument>
 #include <QString>
 #include <QDialogButtonBox>
 #include <QEvent>
 #include <QDate>
 #include <QPushButton>
+#include <QIcon>
 
 #include <cassert>
 
@@ -55,9 +59,10 @@ HelpDialog::HelpDialog( intf_thread_t *_p_intf ) : QVLCFrame( _p_intf )
 
     QVBoxLayout *layout = new QVBoxLayout( this );
 
-    QTextBrowser *helpBrowser = new QTextBrowser( this );
+    helpBrowser = new QTextBrowser( this );
     helpBrowser->setOpenExternalLinks( true );
-    helpBrowser->setHtml( qtr(I_LONGHELP) );
+    applyTheme();
+    connect( Theme::instance(), &Theme::changed, this, &HelpDialog::applyTheme );
 
     QDialogButtonBox *closeButtonBox = new QDialogButtonBox( this );
     closeButtonBox->addButton(
@@ -76,6 +81,15 @@ HelpDialog::~HelpDialog()
     saveWidgetPosition( "Help" );
 }
 
+/* Rich text bakes the link colour in when parsed: parse again, in the
+ * theme's link colour, when the theme changes (as AboutDialog does) */
+void HelpDialog::applyTheme()
+{
+    helpBrowser->document()->setDefaultStyleSheet( QString( "a { color: %1; }" )
+        .arg( QApplication::palette().color( QPalette::Link ).name() ) );
+    helpBrowser->setHtml( qtr(I_LONGHELP) );
+}
+
 AboutDialog::AboutDialog( intf_thread_t *_p_intf)
             : QVLCDialog( (QWidget*)_p_intf->p_sys->p_mi, _p_intf ), b_advanced( false )
 {
@@ -85,25 +99,48 @@ AboutDialog::AboutDialog( intf_thread_t *_p_intf)
     setWindowRole( "vlc-about" );
     setWindowModality( Qt::WindowModal );
 
-    QString linkColor;
-    QString titleColor;
-    if ( var_InheritBool( p_intf, "qt-dark-palette" ) ) {
-        ui.horizontalFrame->setStyleSheet("background-color: rgb(10, 10, 10);");
-        ui.footer->setStyleSheet("background-color: rgb(25, 25, 25);");
-        linkColor = "#ffa851";
-    } else {
-        ui.horizontalFrame->setStyleSheet("background-color: rgb(230, 230, 230); color: rgb(0, 0, 0);");
-        ui.footer->setStyleSheet("background-color: rgb(245, 245, 245); color: rgb(0, 0, 0);");
-        linkColor = "#0057ae";
-        titleColor = QStringLiteral("color:#353535;");
-    }
+    /* a small modal sheet (2.6.2): Close only; the cone, the name, the
+     * version in mono, the blurb, the Authors / License / Credits links,
+     * and a panel footer with Close */
+    setWindowFlags( sheetWindowFlags() );
+    Theme *t = Theme::instance();
+    /* the card's width (applyTheme); its height follows the wrapped blurb.
+     * The spacing reuses the library empty state's */
+    const int pad = t->px( RedesignTokens::Library::EmptyPad );
+    ui.bodyLayout->setContentsMargins( pad, pad, pad, pad );
+    ui.bodyLayout->setSpacing( t->px( RedesignTokens::Library::EmptyGap ) );
+    const int cone = t->px( RedesignTokens::Dialogs::AboutLogo );
+    ui.VLCcone->setPixmap( QIcon( ":/logo/vlc128.png" ).pixmap( cone, cone ) );
+    ui.footer->setBackgroundRole( QPalette::AlternateBase );
+    ui.footer->setAutoFillBackground( true );
+    ui.title->setFont( t->font( Theme::PanelTitle ) );
+    ui.title->setText( qtr( "VLC media player" ) );
+    ui.version->setFont( t->font( Theme::Mono ) );
+    ui.version->setProperty( "role", "hint" );
+    ui.version->setText( qfu( VERSION_MESSAGE ) );
+    ui.MainBlabla->setFont( t->font( Theme::Body ) );
+    ui.MainBlabla->setProperty( "role", "hint" );
 
-    ui.version->setText(qfu( " " VERSION_MESSAGE ) );
-    ui.title->setText("<html><head/><body><p><span style=\" font-size:26pt;" + titleColor + "\"> " + qtr( "VLC media player" ) + " </span></p></body></html>");
-    QString translatedString = qtr( "<p>VLC media player is a free and open source media player, encoder, and streamer made by the volunteers of the <a href=\"http://www.videolan.org/\"><span style=\" text-decoration: underline; color:#0057ae;\">VideoLAN</span></a> community.</p><p>VLC uses its internal codecs, works on essentially every popular platform, and can read almost all files, CDs, DVDs, network streams, capture cards and other media formats!</p><p><a href=\"http://www.videolan.org/contribute/\"><span style=\" text-decoration: underline; color:#0057ae;\">Help and join us!</span></a>" );
-    if ( var_InheritBool( p_intf, "qt-dark-palette" ) )
-        translatedString.remove(QLatin1String("#0057ae"));
-    ui.MainBlabla->setText("<html><head/><body>" + translatedString + "</p></body> </html>");
+    ui.authorsButton->setText( qtr( "Authors" ) );
+    ui.licenseButton->setText( qtr( "License" ) );
+    ui.creditsButton->setText( qtr( "Credits" ) );
+    QPushButton *const links[] = { ui.authorsButton, ui.licenseButton, ui.creditsButton };
+    for( QPushButton *link : links )
+    {
+        link->setProperty( "role", "link" );
+        link->setAutoDefault( false );
+    }
+    ui.closeButton->setText( qtr( "&Close" ) );
+    /* a secondary button (2.6.2), not the accent default; Enter still
+     * closes (QVLCDialog) */
+    ui.closeButton->setAutoDefault( false );
+    /* the keys on the sheet, not its first link (no ring on open): Tab
+     * reaches the links and Close */
+    setFocus( Qt::OtherFocusReason );
+    connect( ui.authorsButton, &QPushButton::clicked, this, &AboutDialog::showAuthors );
+    connect( ui.licenseButton, &QPushButton::clicked, this, &AboutDialog::showLicense );
+    connect( ui.creditsButton, &QPushButton::clicked, this, &AboutDialog::showCredit );
+    connect( ui.closeButton, &QPushButton::clicked, this, &AboutDialog::hide );
 
 #if 0
     if( QDate::currentDate().dayOfYear() >= QT_XMAS_JOKE_DAY && var_InheritBool( p_intf, "qt-icon-change" ) )
@@ -119,6 +156,7 @@ AboutDialog::AboutDialog( intf_thread_t *_p_intf)
 #endif
 
     /* GPL License */
+    ui.licensePage->setFont( t->font( Theme::Mono ) );
     ui.licensePage->setText( qfu( psz_license ) );
 
     /* People who helped */
@@ -127,18 +165,26 @@ AboutDialog::AboutDialog( intf_thread_t *_p_intf)
     /* People who wrote the software */
     ui.authorsPage->setText( qfu( psz_authors ) );
 
-    ui.licenseButton->setText(QString("<html><head/><body><p><span style=\" text-decoration: underline; color:%1;\">%2</span></p></body></html>")
-                           .arg(linkColor, qtr("License")));
-	ui.licenseButton->installEventFilter(this);
-
-	ui.authorsButton->setText(QString("<html><head/><body><p><span style=\" text-decoration: underline; color:%1;\">%2</span></p></body></html>")
-							   .arg(linkColor, qtr("Authors")));
-	ui.authorsButton->installEventFilter(this);
-
-	ui.creditsButton->setText(QString("<html><head/><body><p><span style=\" text-decoration: underline; color:%1;\">%2</span></p></body></html>")
-							   .arg(linkColor, qtr("Credits")));
-	ui.creditsButton->installEventFilter(this);
+    ui.licensePage->setAccessibleName( qtr( "License" ) );
+    ui.authorsPage->setAccessibleName( qtr( "Authors" ) );
+    ui.creditPage->setAccessibleName( qtr( "Credits" ) );
     ui.version->installEventFilter( this );
+
+    applyTheme();
+    connect( Theme::instance(), &Theme::changed, this, &AboutDialog::applyTheme );
+}
+
+/* Rich text bakes its colours in: rebuild it when the theme changes. */
+void AboutDialog::applyTheme()
+{
+    /* the screen's scale may have changed: Theme leaves a window's minimum */
+    setMinimumWidth( Theme::instance()->px( RedesignTokens::Dialogs::AboutW ) );
+    const QString link = QApplication::palette().color( QPalette::Link ).name();
+    QString translatedString = qtr( "<p>VLC media player is a free and open source media player, encoder, and streamer made by the volunteers of the <a href=\"http://www.videolan.org/\"><span style=\" text-decoration: underline; color:#0057ae;\">VideoLAN</span></a> community.</p><p>VLC uses its internal codecs, works on essentially every popular platform, and can read almost all files, CDs, DVDs, network streams, capture cards and other media formats!</p><p><a href=\"http://www.videolan.org/contribute/\"><span style=\" text-decoration: underline; color:#0057ae;\">Help and join us!</span></a>" );
+    /* the translated text names the old link colour; use the theme's */
+    translatedString.replace( QLatin1String( "#0057ae" ), link );
+    ui.MainBlabla->setText("<html><head/><body>" + translatedString + "</p></body> </html>");
+
 }
 
 void AboutDialog::showLicense()
@@ -170,18 +216,11 @@ bool AboutDialog::eventFilter(QObject *obj, QEvent *event)
             }
             else
             {
-                ui.version->setText(qfu( " " VERSION_MESSAGE ) );
+                ui.version->setText(qfu( VERSION_MESSAGE ) );
                 b_advanced = false;
             }
             return true;
         }
-        else if( obj == ui.licenseButton )
-            showLicense();
-        else if( obj == ui.authorsButton )
-            showAuthors();
-        else if( obj == ui.creditsButton )
-            showCredit();
-
         return false;
     }
 

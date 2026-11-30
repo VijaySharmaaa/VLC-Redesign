@@ -35,6 +35,7 @@
 #include "util/buttons/BrowseButton.hpp"
 #include "util/buttons/RoundButton.hpp"
 #include "util/imagehelper.hpp"
+#include "util/theme.hpp"
 
 #include "qt.hpp"
 #include "input_manager.hpp"
@@ -57,6 +58,9 @@
 #include <QSignalMapper>
 
 #include <assert.h>
+
+/* the built-in Default profile in the profile combo (never saved) */
+static const int BuiltInRole = Qt::UserRole + 1;
 
 ToolbarEditDialog::ToolbarEditDialog( QWidget *_w, intf_thread_t *_p_intf)
                   : QVLCDialog( _w,  _p_intf )
@@ -145,9 +149,11 @@ ToolbarEditDialog::ToolbarEditDialog( QWidget *_w, intf_thread_t *_p_intf)
     QToolButton *newButton = new QToolButton;
     newButton->setIcon( QIcon( ":/new.svg" ) );
     newButton->setToolTip( qtr("New profile") );
+    newButton->setAccessibleName( qtr("New profile") );
     QToolButton *deleteButton = new QToolButton;
     deleteButton->setIcon( QIcon( ":/toolbar/clear.svg" ) );
     deleteButton->setToolTip( qtr( "Delete the current profile" ) );
+    deleteButton->setAccessibleName( qtr( "Delete the current profile" ) );
 
     profileBoxLayout->addWidget( new QLabel( qtr( "Select profile:" ) ), 0, 0 );
     profileBoxLayout->addWidget( profileCombo, 0, 1 );
@@ -161,8 +167,17 @@ ToolbarEditDialog::ToolbarEditDialog( QWidget *_w, intf_thread_t *_p_intf)
     for( int i = 0; i < i_size; i++ )
     {
         getSettings()->setArrayIndex(i);
-        profileCombo->addItem( getSettings()->value( "ProfileName" ).toString(),
-                               getSettings()->value( "Value" ).toString() );
+        /* every saved one, also one the user named Default: the built-in
+         * Default is never saved (marked below), but earlier builds saved
+         * it with this deck; that copy is dropped (and not saved again) */
+        const QString name = getSettings()->value( "ProfileName" ).toString();
+        const QString value = getSettings()->value( "Value" ).toString();
+        if( name == qtr( "Default" ) && value == QLatin1String( "0|38;65|"
+                "0-2;3;1;4;32;20;19;13;14;11;12;41;65;26;42;9;10;27;7;32;35-4|"
+                "32;13;14;11;12;41|43;33-4;44|"
+                "0-2;3;1;4;32;20;19;13;14;11;12;41;65;26;42;9;10;8;25;32;35-4" ) )
+            continue;
+        profileCombo->addItem( name, value );
     }
     getSettings()->endArray();
 
@@ -170,7 +185,7 @@ ToolbarEditDialog::ToolbarEditDialog( QWidget *_w, intf_thread_t *_p_intf)
     /* We could decide that we load defaults on first launch of the dialog
        or when the combo is back to 0. I choose the second solution, because some clueless
        user might hit on delete a bit too much, but discussion is opened. -- jb */
-    if( i_size == 0 )
+    if( profileCombo->count() == 0 )
     {
         profileCombo->addItem( PROFILE_NAME_6, QString( VALUE_6 ) );
         profileCombo->addItem( PROFILE_NAME_1, QString( VALUE_1 ) );
@@ -179,6 +194,12 @@ ToolbarEditDialog::ToolbarEditDialog( QWidget *_w, intf_thread_t *_p_intf)
         profileCombo->addItem( PROFILE_NAME_4, QString( VALUE_4 ) );
         profileCombo->addItem( PROFILE_NAME_5, QString( VALUE_5 ) );
     }
+    /* not saved (the destructor skips it by its mark): follows
+     * VALUE_DEFAULT; named apart from a user's profile called Default */
+    profileCombo->insertItem( 0, profileCombo->findText( qtr( "Default" ) ) < 0
+                                 ? qtr( "Default" ) : qtr( "Default (VLC)" ),
+                              QString( VALUE_DEFAULT ) );
+    profileCombo->setItemData( 0, true, BuiltInRole );
     profileCombo->setCurrentIndex( -1 );
 
     /* Build and prepare our preview */
@@ -211,9 +232,11 @@ ToolbarEditDialog::ToolbarEditDialog( QWidget *_w, intf_thread_t *_p_intf)
 ToolbarEditDialog::~ToolbarEditDialog()
 {
     getSettings()->beginWriteArray( "ToolbarProfiles" );
-    for( int i = 0; i < profileCombo->count(); i++ )
+    for( int i = 0, saved = 0; i < profileCombo->count(); i++ )
     {
-        getSettings()->setArrayIndex(i);
+        if( profileCombo->itemData( i, BuiltInRole ).toBool() )
+            continue;
+        getSettings()->setArrayIndex( saved++ );
         getSettings()->setValue( "ProfileName", profileCombo->itemText( i ) );
         getSettings()->setValue( "Value", profileCombo->itemData( i ) );
     }
@@ -264,7 +287,7 @@ void ToolbarEditDialog::close()
     QString c2 = getSettings()->value( "MainWindow/MainToolbar2" ).toString();
     QString cA = getSettings()->value( "MainWindow/AdvToolbar" ).toString();
     QString c = getSettings()->value( "MainWindow/InputToolbar" ).toString();
-    QString cFSC = getSettings()->value( "MainWindow/FSCToolbar" ).toString();
+    QString cFSC = getSettings()->value( "MainWindow/FSCtoolbar" ).toString();
 
     if ( isChecked == positionCheckbox->isChecked()
          && c1 == controller1->getValue()
@@ -353,7 +376,7 @@ void PreviewWidget::paintEvent( QPaintEvent * )
 
     /* Draw central area */
     QRect conearea( 0, i_offset, size().width(), size().height() - i_total );
-    painter.fillRect( conearea, Qt::black );
+    painter.fillRect( conearea, Theme::instance()->color( Theme::VideoSurface ) );
     QPixmap cone = QPixmap( ":/logo/vlc128.png" );
     if ( ( conearea.size() - QSize(10, 10) - cone.size() ).isEmpty() )
         cone = cone.scaled( conearea.size() - QSize(10, 10), Qt::KeepAspectRatio );
@@ -373,7 +396,7 @@ void PreviewWidget::paintEvent( QPaintEvent * )
     }
 
     /* Draw overlay */
-    painter.fillRect( rect(), QColor( 255, 255, 255, 128 ) );
+    painter.fillRect( rect(), Theme::instance()->color( Theme::Glass ) );
 
     painter.end();
 }
@@ -412,7 +435,7 @@ WidgetListing::WidgetListing( intf_thread_t *p_intf, QWidget *_parent )
         widgetItem->setText( qtr( nameL[i] ) );
         widgetItem->setSizeHint( QSize( widgetItem->sizeHint().width(), 32 ) );
 
-        widgetItem->setIcon( QIcon( iconL[i] ) );
+        widgetItem->setIcon( deckIcon( deckIconL[i] ) );
         widgetItem->setData( Qt::UserRole, QVariant( i ) );
         widgetItem->setToolTip( widgetItem->text() );
         addItem( widgetItem );
@@ -561,7 +584,7 @@ WidgetListing::WidgetListing( intf_thread_t *p_intf, QWidget *_parent )
             widgetItem->setText( qtr("Playback Buttons") );
             break;
         case ASPECT_RATIO_COMBOBOX:
-            widget = new AspectRatioComboBox( p_intf );
+            widget = new AspectRatioBadge( p_intf );
             widgetItem->setText( qtr("Aspect ratio selector") );
             break;
         case SPEED_LABEL:

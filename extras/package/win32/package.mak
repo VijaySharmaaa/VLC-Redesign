@@ -8,6 +8,28 @@ win32_debugdir=$(abs_top_builddir)/symbols-$(VERSION)
 
 7Z_OPTS=-t7z -m0=lzma -mx=9 -mfb=64 -md=32m -ms=on
 
+# The cross build skips vlc-cache-gen (bin/Makefile.am), and only the NSIS
+# installer runs it, at install time. Build plugins/plugins.dat for the 7z
+# too, through wine when it is there. The cache is valid only for these exact
+# DLLs (path, size and mtime of each), so run it after the last change to them.
+# A DLL whose mtime does not match is loaded and probed again at start, like
+# without a cache, but logged as stale: the zips leave plugins.dat out, as
+# Windows' own unzip restores local 2-second DOS times, never the build's.
+# The wine prefix defaults to the build dir: HOME may not be ours in a container.
+# Some wine builds have no winscard.dll, so libaribcam_plugin.dll would not load
+# and miss the cache: a stand-in goes in the prefix (never in the package).
+win32_cachegen = \
+	rm -f "$(win32_destdir)/plugins/plugins.dat"; \
+	export WINEPREFIX="$${WINEPREFIX:-$(abs_top_builddir)/wineprefix}" WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml=;winscard=n"; \
+	if command -v wine >/dev/null 2>&1 && wineboot -i && \
+	   sys="$$WINEPREFIX/drive_c/windows/system32" && \
+	   { case "$(host_cpu)" in i?86) [ ! -d "$$WINEPREFIX/drive_c/windows/syswow64" ] || sys="$$WINEPREFIX/drive_c/windows/syswow64";; esac; } && \
+	   $(CC) -shared -s -o "$$sys/winscard.dll" "$(top_srcdir)/extras/package/win32/winscard-stub.c" && \
+	   wine "$(win32_destdir)/vlc-cache-gen$(EXEEXT)" "`winepath -w '$(win32_destdir)/plugins'`" ; then \
+	    echo "generated $(win32_destdir)/plugins/plugins.dat"; \
+	else \
+	    echo "no plugins.dat (wine missing or failed): on Windows run vlc-cache-gen.exe plugins in the package folder"; \
+	fi
 
 if HAVE_WIN32
 include extras/package/npapi.am
@@ -86,6 +108,7 @@ endif
 
 # Convert to DOS line endings
 	find $(win32_destdir) -type f \( -name "*xml" -or -name "*html" -or -name '*js' -or -name '*css' -or -name '*hosts' -or -iname '*txt' -or -name '*.cfg' -or -name '*.lua' \) -exec $(U2D) -q {} \;
+	$(win32_cachegen)
 
 package-win-activex: build-npapi
 	cp "$(top_builddir)/npapi-vlc/installed/lib/axvlc.dll" "$(win32_destdir)/"
@@ -101,6 +124,7 @@ package-win-strip: package-win-common package-win-activex
 	    $(OBJCOPY) --add-gnu-debuglink="$(win32_debugdir)/`basename $$i.dbg`" "$$i" ; \
 	  fi ; \
 	done
+	$(win32_cachegen)
 
 $(win32_destdir)/NSIS/nsProcess.dll: extras/package/win32/NSIS/nsProcess/nsProcess.c extras/package/win32/NSIS/nsProcess/pluginapi.c
 	mkdir -p "$(win32_destdir)/NSIS/"
@@ -141,11 +165,11 @@ package-win32-exe: package-win32-src $(win32_destdir)/NSIS/nsProcess.dll extras/
 
 package-win32-zip: package-win-strip
 	rm -f -- $(WINVERSION).zip
-	zip -r -9 $(WINVERSION).zip vlc-$(VERSION) --exclude \*.nsi \*NSIS\* \*languages\* \*sdk\* \*helpers\* spad\*
+	zip -r -9 $(WINVERSION).zip vlc-$(VERSION) --exclude \*.nsi \*NSIS\* \*languages\* \*sdk\* \*helpers\* spad\* \*/plugins/plugins.dat
 
 package-win32-debug-zip: package-win-common
 	rm -f -- $(WINVERSION)-debug.zip
-	zip -r -9 $(WINVERSION)-debug.zip vlc-$(VERSION)
+	zip -r -9 $(WINVERSION)-debug.zip vlc-$(VERSION) --exclude \*/plugins/plugins.dat
 
 package-win32-7zip: package-win-strip
 	7z a $(7Z_OPTS) $(WINVERSION).7z vlc-$(VERSION)

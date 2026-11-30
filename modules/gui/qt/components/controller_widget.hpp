@@ -34,9 +34,8 @@
 
 #include <QWidget>
 #include <QToolButton>
-#include <QComboBox>
+#include <QVariantAnimation>
 
-class QLabel;
 class QFrame;
 class QAbstractSlider;
 
@@ -51,8 +50,18 @@ class QAbstractSlider;
 class PlayButton : public QToolButton
 {
     Q_OBJECT
+public:
+    PlayButton();
+    /* the deck's accent circle (DESIGN_SPEC 3), for a big play button */
+    void setRound( bool );
 public slots:
     void updateButtonIcons( bool );
+protected:
+    void paintEvent( QPaintEvent * ) Q_DECL_OVERRIDE;
+private:
+    void pressTo( qreal );
+    bool b_round, b_playing;
+    QVariantAnimation press;   /* the round button's scale, 1 at rest */
 };
 
 class LoopButton : public QToolButton
@@ -69,25 +78,27 @@ public slots:
     void updateButtonIcons( bool, bool );
 };
 
-class AspectRatioComboBox : public QComboBox
+/* The aspect ratio as a deck icon button (on = accent when not the
+ * default); its menu has the vout's aspect-ratio choices, the current one
+ * checked, and text() is the current value ("16:9", "Default") */
+class AspectRatioBadge : public QToolButton
 {
     Q_OBJECT
 public:
-    AspectRatioComboBox( intf_thread_t* _p_intf ) : p_intf( _p_intf )
-    {
-        connect( THEMIM->getIM(), &InputManager::voutChanged,
-                 this, &AspectRatioComboBox::updateRatios );
-        connect( this, QOverload<int>::of(&AspectRatioComboBox::currentIndexChanged),
-                 this, &AspectRatioComboBox::updateAspectRatio );
-        updateRatios();
-    }
+    AspectRatioBadge( intf_thread_t * );
+    virtual ~AspectRatioBadge();
+    QMenu *ratios() const { return menu; }
 
-public slots:
+private slots:
+    void setVout();
     void updateRatios();
-    void updateAspectRatio( int );
+    void choose( QAction * );
 
 private:
+    static int AspectCB( vlc_object_t *, const char *, vlc_value_t, vlc_value_t, void * );
     intf_thread_t* p_intf;
+    vout_thread_t *p_vout;  /* held, with AspectCB on its aspect-ratio */
+    QMenu *menu;
 };
 
 class SoundWidget : public QWidget
@@ -98,13 +109,13 @@ public:
     SoundWidget( QWidget *parent, intf_thread_t  *_p_i, bool,
                  bool b_special = false );
     void setMuted( bool );
-
-protected:
-    bool eventFilter( QObject *obj, QEvent *e ) Q_DECL_OVERRIDE;
+    /* room (px) narrower than the slider and its level text: the text goes,
+     * then the slider; the mute button stays */
+    void fitWidth( int room );
 
 private:
     intf_thread_t       *p_intf;
-    QLabel              *volMuteLabel;
+    QToolButton         *volMuteButton;
     QAbstractSlider     *volumeSlider;
     QFrame              *volumeControlWidget;
     QMenu               *volumeMenu;
@@ -117,7 +128,7 @@ protected slots:
     void libUpdateVolume( float );
     void updateMuteStatus( bool );
     void refreshLabels( void );
-    void showVolumeMenu( QPoint pos );
+    void muteClicked();
     void valueChangedFilter( int );
 
 signals:

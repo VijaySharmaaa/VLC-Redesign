@@ -53,6 +53,7 @@ enum {
 
 
 class QString;
+class QButtonGroup;
 
 class OpenDialog : public QVLCDialog
 {
@@ -73,6 +74,7 @@ public:
 
     QStringList getMRLs( bool b = true );
     QString getOptions();
+    bool eventFilter( QObject *, QEvent * ) Q_DECL_OVERRIDE;
 
 public slots:
     void selectSlots();
@@ -101,10 +103,12 @@ private:
 
     int i_action_flag;
     bool b_pl;
+    int i_advancedGrowth = 0;   /* height the tick added, for the untick */
     QStringList SeparateEntries( const QString& );
 
     QPushButton *cancelButton, *selectButton;
     QToolButton *playButton;
+    QButtonGroup *tiles;
 
 private slots:
     void setMenuAction();

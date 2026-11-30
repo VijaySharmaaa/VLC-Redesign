@@ -686,6 +686,13 @@ int CommonControl(vout_display_t *vd, int query, va_list args)
         };
 
         if (!cfg->is_fullscreen) {
+            /* An embedded window fills its parent, as CommonManage() keeps
+             * it: the size asked here can be older than the parent's (the
+             * parent reported a newer one meanwhile), and UpdateRects()
+             * would then send it back as the display size, over the newer
+             * one, with nothing left to correct it while paused. */
+            if (sys->hparent)
+                GetClientRect(sys->hparent, &rect_window);
             AdjustWindowRect(&rect_window, EventThreadGetWindowStyle(sys->event), 0);
             SetWindowPos(sys->hwnd, 0, 0, 0,
                          rect_window.right - rect_window.left,

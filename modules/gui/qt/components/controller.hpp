@@ -30,15 +30,25 @@
 
 #include "qt.hpp"
 
-#include <QFrame>
-#include <QString>
-#include <QSizeGrip>
+#include "util/redesign_icons.hpp"
+#include "menus.hpp"                                    /* MENU_KEY_* */
 
-#define MAIN_TB1_DEFAULT "64;39;64;38;65"
-#define MAIN_TB2_DEFAULT "0-2;64;3;1;4;64;7;9;64;10;20;19;64-4;37;65;35-4"
-#define ADV_TB_DEFAULT "12;11;13;14"
+#include <QFrame>
+#include <QIcon>
+#include <QString>
+
+/* The redesign's deck (DESIGN_SPEC 3); read only when the key is unset, so
+ * saved layouts stay as they are. The DVD menu buttons (37) left the deck:
+ * they are in the Playback menu and the toolbar editor. The expert controls
+ * (A-B, frame, snapshot, record, aspect ratio) are the Advanced Controls row
+ * (39), shown by View > Advanced Controls (DESIGN_SPEC principle 2); every
+ * item shows while it fits, the rest go to the deck's More menu
+ * (AbstractController::fitDeck). */
+#define MAIN_TB1_DEFAULT "38;65"
+#define MAIN_TB2_DEFAULT "0-2;3;1;4;32;20;19;39;65;26;42;9;10;27;7;32;35-4"
+#define ADV_TB_DEFAULT "13;14;11;12;41"
 #define INPT_TB_DEFAULT "43;33-4;44"
-#define FSC_TB_DEFAULT "0-2;64;3;1;4;64;37;64;38;64;8;65;25;35-4;34"
+#define FSC_TB_DEFAULT "0-2;3;1;4;32;20;19;13;14;11;12;41;65;26;42;9;10;8;25;32;35-4"
 
 #define I_PLAY_TOOLTIP N_("Play\nIf the playlist is empty, open a medium")
 
@@ -47,6 +57,7 @@ class QHBoxLayout;
 
 class QAbstractButton;
 class QToolButton;
+class QMenu;
 
 class WidgetListing;
 
@@ -81,6 +92,8 @@ typedef enum buttonType_e
     NEXT_BUTTON,
     OPEN_SUB_BUTTON,
     FULLWIDTH_BUTTON,
+    TRACKS_BUTTON,
+    MINIPLAYER_BUTTON,
     BUTTON_MAX,
 
     SPLITTER = 0x20,
@@ -110,7 +123,8 @@ static const char* const nameL[BUTTON_MAX] = { N_("Play"), N_("Stop"), N_("Open"
     N_("Record"), N_("A→B Loop"), N_("Frame By Frame"), N_("Trickplay Reverse"),
     N_("Step backward" ), N_("Step forward"), N_("Quit"), N_("Random"),
     N_("Loop / Repeat"), N_("Information"), N_("Previous"), N_("Next"),
-    N_("Open subtitles"), N_("Dock fullscreen controller")
+    N_("Open subtitles"), N_("Dock fullscreen controller"),
+    N_("Audio and subtitle tracks"), N_("Mini player")
 };
 static const char* const tooltipL[BUTTON_MAX] = { I_PLAY_TOOLTIP,
     N_("Stop playback"), N_("Open a medium"),
@@ -125,17 +139,39 @@ static const char* const tooltipL[BUTTON_MAX] = { I_PLAY_TOOLTIP,
     N_("Previous media in the playlist"), N_("Next media in the playlist"),
     N_("Open subtitle file"),
     N_("Dock/undock fullscreen controller to/from bottom of screen"),
+    N_("Audio and subtitle tracks"), N_("Mini player"),
 };
-static const QString iconL[BUTTON_MAX] ={ ":/toolbar/play_b.svg", ":/toolbar/stop_b.svg",
-    ":/toolbar/eject.svg", ":/toolbar/previous_b.svg", ":/toolbar/next_b.svg",
-    ":/toolbar/slower.svg", ":/toolbar/faster.svg", ":/toolbar/fullscreen.svg",
-    ":/toolbar/defullscreen.svg", ":/toolbar/extended.svg", ":/toolbar/playlist.svg",
-    ":/toolbar/snapshot.svg", ":/toolbar/record.svg", ":/toolbar/atob_nob.svg",
-    ":/toolbar/frame.svg", ":/toolbar/reverse.svg", ":/toolbar/skip_back.svg",
-    ":/toolbar/skip_fw.svg", ":/toolbar/clear.svg", ":/buttons/playlist/shuffle_on.svg",
-    ":/buttons/playlist/repeat_all.svg", ":/menu/info.svg",
-    ":/toolbar/previous_b.svg", ":/toolbar/next_b.svg", ":/toolbar/eject.svg", ":/toolbar/space.svg"
+/* The icons (RedesignIcons names), same order: the deck and the toolbar editor */
+static const char* const deckIconL[BUTTON_MAX] = {
+    RedesignIcons::IconPlay, RedesignIcons::IconStop, RedesignIcons::IconOpen,
+    RedesignIcons::IconPrevious, RedesignIcons::IconNext, RedesignIcons::IconSlower,
+    RedesignIcons::IconFaster, RedesignIcons::IconFullscreen, RedesignIcons::IconDefullscreen,
+    RedesignIcons::IconEffects, RedesignIcons::IconPlaylist, RedesignIcons::IconSnapshot,
+    RedesignIcons::IconRecord, RedesignIcons::IconAtoB, RedesignIcons::IconFrame,
+    RedesignIcons::IconReverse, RedesignIcons::IconJumpBackward, RedesignIcons::IconJumpForward,
+    RedesignIcons::IconQuit, RedesignIcons::IconShuffle, RedesignIcons::IconRepeat,
+    RedesignIcons::IconInfo, RedesignIcons::IconPrevious, RedesignIcons::IconNext,
+    RedesignIcons::IconAddSubtitle, RedesignIcons::IconDockController,
+    RedesignIcons::IconTracks, RedesignIcons::IconMiniPlayer
 };
+/* The shortcut a button's tooltip shows: a key-* hotkey variable, or the
+ * Qt sequence of the menu entry it mirrors (menus.cpp); NULL for none */
+static const char* const hotkeyL[BUTTON_MAX] = {
+    "key-play-pause", "key-stop", MENU_KEY_OPEN_FILE, "key-prev", "key-next", "key-slower",
+    "key-faster", "key-toggle-fullscreen", "key-leave-fullscreen", MENU_KEY_EFFECTS,
+    MENU_KEY_PLAYLIST, "key-snapshot", "key-record", MENU_KEY_ATOB, "key-frame-next", NULL,
+    "key-jump-short", "key-jump+short", "key-quit", "key-random", "key-loop",
+    MENU_KEY_MEDIA_INFO, "key-prev", "key-next",
+    NULL, NULL, NULL, NULL
+};
+
+/* A deck icon: tx2 at rest, accent when checked (on), 35 % when disabled;
+ * the on-accent glyph of the play circle with onAccent. Follows the theme. */
+QIcon deckIcon( const char *name, bool onAccent = false );
+
+/* A deck icon button (DESIGN_SPEC 3): the token sizes, the deck role, Tab
+ * focus and the hotkey property's shortcut in its tooltip */
+void setupDeckButton( intf_thread_t *, QAbstractButton * );
 
 enum
 {
@@ -169,13 +205,22 @@ protected:
                                      buttonType_e i_type, int i_option );
 
     QWidget *createWidget( buttonType_e, int options = WIDGET_NORMAL );
+
+    /* The owner's I2 rule: every item shows while the deck fits in room;
+     * the optional ones that do not go, lowest rank first, into the More
+     * (⋯) menu at the end of the deck, which shows only then */
+    void addMoreButton( QBoxLayout * );
+    void fitDeck( int room );
+    QList<QWidget *> rankedItems() const;   /* lowest rank first */
+    QToolButton *moreButton;                /* NULL without addMoreButton */
 private:
-    static void setupButton( QAbstractButton * );
+    void setupButton( QAbstractButton *b ) { setupDeckButton( p_intf, b ); }
     QFrame *discFrame();
     QFrame *telexFrame();
     void applyAttributes( QToolButton *, bool b_flat, bool b_big );
 
     QHBoxLayout         *buttonGroupLayout;
+    void buildMoreMenu( QMenu * );
 protected slots:
     virtual void setStatus( int );
 
@@ -210,18 +255,18 @@ public:
     /* p_intf, advanced control visible or not, blingbling or not */
     ControlsWidget( intf_thread_t *_p_i, bool b_advControls,
                     QWidget *_parent = 0 );
-
-    void setGripVisible( bool b_visible )
-    { grip->setVisible( b_visible ); }
+    /* the width with the optional items in the More menu: the window's minimum */
+    int compactWidth() const;
+    /* as narrow as compactWidth: fitDeck moves the rest to More */
+    QSize minimumSizeHint() const Q_DECL_OVERRIDE;
 
 protected:
     friend class MainInterface;
+    void resizeEvent( QResizeEvent * ) Q_DECL_OVERRIDE;
+    bool event( QEvent * ) Q_DECL_OVERRIDE;
 
     bool advancedAvailable();
     bool b_advancedVisible;
-
-private:
-    QSizeGrip *grip;
 
 protected slots:
     void toggleAdvanced();
@@ -284,15 +329,19 @@ protected:
 #endif
     void leaveEvent( QEvent *event ) Q_DECL_OVERRIDE;
     void keyPressEvent( QKeyEvent *event ) Q_DECL_OVERRIDE;
+    void paintEvent( QPaintEvent * ) Q_DECL_OVERRIDE;
 
     void customEvent( QEvent *event ) Q_DECL_OVERRIDE;
 
     bool eventFilter( QObject *watched, QEvent *event ) Q_DECL_OVERRIDE;
+    bool nativeEvent( const QByteArray &, void *, long * ) Q_DECL_OVERRIDE;
+
+    bool takeFocus();
 
 private slots:
     void showFSC();
     void planHideFSC();
-    void hideFSC() { hide(); }
+    void hideFSC() { b_keysTaken = false; hide(); }
     void slowHideFSC();
     void restoreFSC();
     void centerFSC( int );
@@ -325,6 +374,7 @@ private:
 
     bool isWideFSC;
     int i_sensitivity;
+    bool b_keysTaken;   /* takeFocus() gave it the keys, until it hides */
 };
 
 #endif

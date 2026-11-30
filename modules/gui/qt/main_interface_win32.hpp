@@ -47,15 +47,19 @@ private:
 
 protected:
     virtual void resizeEvent( QResizeEvent *event ) Q_DECL_OVERRIDE;
+    virtual bool event( QEvent * ) Q_DECL_OVERRIDE;
+    virtual void updateCustomFrame( bool fullscreen ) Q_DECL_OVERRIDE;
 
 private:
     HWND WinId( QWidget *);
     void createTaskBarButtons();
+    LRESULT hitTest( HWND, LPARAM );
 
 private:
     HIMAGELIST himl;
     ITaskbarList3 *p_taskbl;
     UINT taskbar_wmsg;
+    bool b_frameFullScreen;   /* the margins updateCustomFrame() last set */
 
 private slots:
     void changeThumbbarButtons( int );

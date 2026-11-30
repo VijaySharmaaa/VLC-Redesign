@@ -27,27 +27,50 @@
 #include "util/qvlcframe.hpp"
 #include "util/singleton.hpp"
 
+#include <QList>
+#include <QPair>
+
 class QCheckBox;
+class QPushButton;
+class QLabel;
+class QTextBlockFormat;
+class QTextCursor;
 class QTextEdit;
+class QTimer;
 
 class ErrorsDialog : public QVLCDialog, public Singleton<ErrorsDialog>
 {
     Q_OBJECT
 public:
 
-    void addError( const QString&, const QString& );
-    /*void addWarning( QString, QString );*/
+    void addError( const QString&, const QString&, int failedId = -1 );
 private:
-    virtual ~ErrorsDialog() {}
+    virtual ~ErrorsDialog();
     ErrorsDialog( intf_thread_t * );
-    void add( bool, const QString&, const QString& );
+    void add( const QString&, const QString& );
+    void updateBody();
+    void writeEntry( QTextCursor &, int, bool );
+    QTextBlockFormat spacedBlock() const;
+    void setFailedItem( int );
+    void showEmpty( bool );
 
+    QLabel *icon;
+    QLabel *title;
+    QTextEdit *body;
+    QLabel *empty;
+    QPushButton *retryButton, *closeButton, *clearButton;
     QCheckBox *stopShowing;
-    QTextEdit *messages;
+    QTimer *fitTimer; /* a queued fitHeight while shown */
+    enum { MaxEntries = 50 }; /* the newest errors kept */
+    QList<QPair<QString, QString> > entries; /* title, text */
+    int failedId; /* the playlist item whose open failed, or -1 */
 private slots:
     void close();
     void clear();
+    void retry();
     void dontShow();
+    void applyTheme();
+    void fitHeight();
 
     friend class    Singleton<ErrorsDialog>;
 };

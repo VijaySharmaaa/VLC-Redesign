@@ -30,17 +30,23 @@
 
 #include "input_manager.hpp"         /* Get notification of Volume Change */
 #include "util/input_slider.hpp"     /* SoundSlider */
-#include "util/imagehelper.hpp"
+#include "components/overlay_host.hpp"   /* enterCurve */
+#include "util/theme.hpp"
+#include "util/customwidgets.hpp"   /* setStyleProperty */
+#include "components/deck_popover.hpp"   /* popupPos */
+#include "components/video_overlays.hpp" /* currentVideoFormat */
+
+#include <vlc_input_item.h>
 
 #include <math.h>
 
-#include <QLabel>
 #include <QHBoxLayout>
 #include <QMenu>
+#include <QPointer>
+#include <QStyle>
+#include <QStyleOptionToolButton>
+#include <QStylePainter>
 #include <QWidgetAction>
-#include <QMouseEvent>
-
-#define VOLUME_MAX 125
 
 SoundWidget::SoundWidget( QWidget *_parent, intf_thread_t * _p_intf,
                           bool b_shiny, bool b_special )
@@ -49,16 +55,17 @@ SoundWidget::SoundWidget( QWidget *_parent, intf_thread_t * _p_intf,
 {
     /* We need a layout for this widget */
     QHBoxLayout *layout = new QHBoxLayout( this );
-    layout->setSpacing( 0 ); layout->setContentsMargins( 0, 0, 0, 0 );
+    layout->setSpacing( Theme::instance()->px( RedesignTokens::Deck::Gap ) );
+    layout->setContentsMargins( 0, 0, 0, 0 );
 
-    /* We need a Label for the pix */
-    volMuteLabel = new QLabel;
-    volMuteLabel->setPixmap( ImageHelper::loadSvgToPixmap( ":/toolbar/volume-medium.svg", 16, 16 ) );
+    /* The mute button, a deck button also in the now-playing bar */
+    volMuteButton = new QToolButton;
+    volMuteButton->setProperty( "hotkey", QByteArray( "key-vol-mute" ) );
+    setupDeckButton( p_intf, volMuteButton );
+    connect( volMuteButton, &QToolButton::clicked, this, &SoundWidget::muteClicked );
 
     /* We might need a subLayout too */
     QVBoxLayout *subLayout;
-
-    volMuteLabel->installEventFilter( this );
 
     /* Normal View, click on icon mutes */
     if( !b_special )
@@ -66,8 +73,8 @@ SoundWidget::SoundWidget( QWidget *_parent, intf_thread_t * _p_intf,
         volumeMenu = NULL; subLayout = NULL;
         volumeControlWidget = NULL;
 
-        /* And add the label */
-        layout->addWidget( volMuteLabel, 0, b_shiny? Qt::AlignBottom : Qt::AlignCenter );
+        /* And add the button */
+        layout->addWidget( volMuteButton, 0, Qt::AlignCenter );
     }
     else
     {
@@ -83,8 +90,8 @@ SoundWidget::SoundWidget( QWidget *_parent, intf_thread_t * _p_intf,
         widgetAction->setDefaultWidget( volumeControlWidget );
         volumeMenu->addAction( widgetAction );
 
-        /* And add the label */
-        layout->addWidget( volMuteLabel );
+        /* And add the button */
+        layout->addWidget( volMuteButton );
     }
 
     /* Slider creation: shiny or clean */
@@ -101,14 +108,15 @@ SoundWidget::SoundWidget( QWidget *_parent, intf_thread_t * _p_intf,
         volumeSlider->setAttribute( Qt::WA_MacSmallSize);
         volumeSlider->setOrientation( b_special ? Qt::Vertical
                                                 : Qt::Horizontal );
-        volumeSlider->setMaximum( 200 );
+        volumeSlider->setMaximum( var_InheritInteger( p_intf, "qt-max-volume" ) );
     }
 
-    volumeSlider->setFocusPolicy( Qt::NoFocus );
+    volumeSlider->setFocusPolicy( Qt::TabFocus );
+    volumeSlider->setAccessibleName( qtr( "Volume" ) );
     if( b_special )
         subLayout->addWidget( volumeSlider );
     else
-        layout->addWidget( volumeSlider, 0, b_shiny? Qt::AlignBottom : Qt::AlignCenter );
+        layout->addWidget( volumeSlider, 0, Qt::AlignCenter );
 
     /* Set the volume from the config */
     float volume = playlist_VolumeGet( THEPL );
@@ -127,25 +135,26 @@ SoundWidget::SoundWidget( QWidget *_parent, intf_thread_t * _p_intf,
 
 void SoundWidget::refreshLabels()
 {
-    int i_sliderVolume = volumeSlider->value();
-    const char *psz_icon = ":/toolbar/volume-muted.svg";
+    /* DESIGN_SPEC 3: volume_off / volume_down / volume_up, as the prototype */
+    const int i_sliderVolume = volumeSlider->value();
+    const char *icon = b_is_muted || i_sliderVolume == 0 ? RedesignIcons::IconVolumeOff
+                     : i_sliderVolume < RedesignTokens::Deck::VolumeDownBelow ? RedesignIcons::IconVolumeDown
+                     : RedesignIcons::IconVolumeUp;
+    const QString name = b_is_muted ? qfu( vlc_pgettext( "Tooltip|Unmute", "Unmute" ) )
+                                    : qfu( vlc_pgettext( "Tooltip|Mute", "Mute" ) );
+    volMuteButton->setIcon( deckIcon( icon ) );
+    volMuteButton->setToolTip( name );
+    volMuteButton->setAccessibleName( name );
+}
 
-    if( b_is_muted )
-    {
-        volMuteLabel->setPixmap( ImageHelper::loadSvgToPixmap( psz_icon, 16, 16 ) );
-        volMuteLabel->setToolTip(qfu(vlc_pgettext("Tooltip|Unmute", "Unmute")));
-        return;
-    }
-
-    if( i_sliderVolume < VOLUME_MAX / 3 )
-        psz_icon = ":/toolbar/volume-low.svg";
-    else if( i_sliderVolume > (VOLUME_MAX * 2 / 3 ) )
-        psz_icon = ":/toolbar/volume-high.svg";
-    else
-        psz_icon = ":/toolbar/volume-medium.svg";
-
-    volMuteLabel->setPixmap( ImageHelper::loadSvgToPixmap( psz_icon, 16, 16 ) );
-    volMuteLabel->setToolTip( qfu(vlc_pgettext("Tooltip|Mute", "Mute")) );
+void SoundWidget::fitWidth( int room )
+{
+    const Theme *t = Theme::instance();
+    const int track = t->metric( Theme::VolumeW );
+    const int label = t->px( RedesignTokens::Deck::VolumeLabelW );
+    room -= volMuteButton->width() + layout()->spacing();
+    volumeSlider->setFixedWidth( room >= track + label ? track + label : track );
+    volumeSlider->setVisible( room >= track );
 }
 
 /* volumeSlider changed value event slot */
@@ -161,12 +170,14 @@ void SoundWidget::userUpdateVolume( int i_sliderVolume )
 void SoundWidget::libUpdateVolume( float volume )
 {
     long i_volume = lroundf(volume * 100.f);
-    if( i_volume != volumeSlider->value()  )
-    {
-        b_ignore_valuechanged = true;
+    b_ignore_valuechanged = true;
+    /* the label as the OSD, also past a lowered qt-max-volume */
+    SoundSlider *soundSlider = qobject_cast<SoundSlider *>( volumeSlider );
+    if( soundSlider )
+        soundSlider->setLevel( i_volume );
+    else
         volumeSlider->setValue( i_volume );
-        b_ignore_valuechanged = false;
-    }
+    b_ignore_valuechanged = false;
     refreshLabels();
 }
 
@@ -187,11 +198,19 @@ void SoundWidget::updateMuteStatus( bool mute )
     refreshLabels();
 }
 
-void SoundWidget::showVolumeMenu( QPoint pos )
+/* the small volume shows its slider in a menu, the others mute */
+void SoundWidget::muteClicked()
 {
+    if( volumeSlider->orientation() != Qt::Vertical )
+    {
+        setMuted( !b_is_muted );
+        return;
+    }
+    /* as narrow as its slider, not the theme's minimum for text menus */
+    volumeMenu->ensurePolished();
+    volumeMenu->setMinimumWidth( 0 );
     volumeMenu->setFixedHeight( volumeMenu->sizeHint().height() );
-    volumeMenu->exec( QCursor::pos() - pos - QPoint( 0, volumeMenu->height()/2 )
-                          + QPoint( width(), height() /2) );
+    volumeMenu->exec( popupPos( this, volumeMenu->sizeHint() ) );
 }
 
 void SoundWidget::setMuted( bool mute )
@@ -201,56 +220,88 @@ void SoundWidget::setMuted( bool mute )
     playlist_MuteSet( p_playlist, mute );
 }
 
-bool SoundWidget::eventFilter( QObject *obj, QEvent *e )
-{
-    VLC_UNUSED( obj );
-    if( e->type() == QEvent::MouseButtonPress )
-    {
-        QMouseEvent *event = static_cast<QMouseEvent*>(e);
-        if( event->button() == Qt::LeftButton )
-        {
-            if( volumeSlider->orientation() ==  Qt::Vertical )
-            {
-                showVolumeMenu( event->pos() );
-            }
-            else
-            {
-                setMuted( !b_is_muted );
-            }
-            e->accept();
-            return true;
-        }
-    }
-    e->ignore();
-    return false;
-}
-
 /**
  * Play Button
  **/
-void PlayButton::updateButtonIcons( bool b_playing )
+PlayButton::PlayButton() : b_round( false ), b_playing( false )
 {
-    setIcon( b_playing ? QIcon( ":/toolbar/pause_b.svg" ) : QIcon( ":/toolbar/play_b.svg" ) );
-    setToolTip( b_playing ? qtr( "Pause the playback" )
-                          : qtr( I_PLAY_TOOLTIP ) );
+    /* DESIGN_SPEC 3: the circle shrinks while pressed */
+    connect( &press, &QVariantAnimation::valueChanged, this, [this]() { update(); } );
+    connect( this, &QAbstractButton::pressed, this, [this]() {
+        pressTo( RedesignTokens::Motion::PlayPressScale / 100. );
+    } );
+    connect( this, &QAbstractButton::released, this, [this]() { pressTo( 1. ); } );
 }
 
+void PlayButton::pressTo( qreal scale )
+{
+    /* animations off: no motion, the circle keeps its size */
+    const int ms = b_round ? Theme::instance()->duration( Theme::PlayPress ) : 0;
+    if( ms <= 0 )
+        return;
+    const QVariant from = press.currentValue();
+    press.stop();
+    press.setStartValue( from.isValid() ? from : QVariant( 1. ) );
+    press.setEndValue( scale );
+    press.setEasingCurve( OverlayWindow::enterCurve() );
+    press.setDuration( ms );
+    press.start();
+}
+
+void PlayButton::paintEvent( QPaintEvent *e )
+{
+    const QVariant v = press.currentValue();
+    /* only while held or easing back: a release Qt never sent, or one
+     * skipped because animations went off, leaves no shrunken circle */
+    const qreal scale = ( isDown() || press.state() == QAbstractAnimation::Running )
+                        && v.isValid() ? v.toReal() : 1.;
+    if( !b_round || scale <= 0. || qFuzzyCompare( scale, 1. ) )
+    {
+        QToolButton::paintEvent( e );
+        return;
+    }
+    /* QToolButton's own painting, about the centre */
+    QStylePainter p( this );
+    const QPointF centre = QRectF( rect() ).center();
+    p.translate( centre );
+    p.scale( scale, scale );
+    p.translate( -centre );
+    QStyleOptionToolButton opt;
+    initStyleOption( &opt );
+    p.drawComplexControl( QStyle::CC_ToolButton, opt );
+}
+
+void PlayButton::setRound( bool round )
+{
+    b_round = round;
+    setProperty( "role", round ? "play" : "deck" );
+    updateButtonIcons( b_playing );
+}
+
+void PlayButton::updateButtonIcons( bool playing )
+{
+    b_playing = playing;
+    setIcon( deckIcon( playing ? RedesignIcons::IconPause : RedesignIcons::IconPlay, b_round ) );
+    setAccessibleName( playing ? qtr( "Pause" ) : qtr( "Play" ) );
+    setToolTip( playing ? qtr( "Pause the playback" )
+                        : qtr( I_PLAY_TOOLTIP ) );
+}
+
+/* on (accent) while a point is set; the icon stays the deck's */
 void AtoB_Button::updateButtonIcons( bool timeA, bool timeB )
 {
+    setChecked( timeA || timeB );
     if( !timeA && !timeB)
     {
-        setIcon( QIcon( ":/toolbar/atob_nob.svg" ) );
         setToolTip( qtr( "Loop from point A to point B continuously\n"
                          "Click to set point A" ) );
     }
     else if( timeA && !timeB )
     {
-        setIcon( QIcon( ":/toolbar/atob_noa.svg" ) );
         setToolTip( qtr( "Click to set point B" ) );
     }
     else if( timeA && timeB )
     {
-        setIcon( QIcon( ":/toolbar/atob.svg" ) );
         setToolTip( qtr( "Stop the A to B loop" ) );
     }
 }
@@ -258,42 +309,163 @@ void AtoB_Button::updateButtonIcons( bool timeA, bool timeB )
 void LoopButton::updateButtonIcons( int value )
 {
     setChecked( value != NORMAL );
-    setIcon( ( value == REPEAT_ONE ) ? QIcon( ":/buttons/playlist/repeat_one.svg" )
-                                     : QIcon( ":/buttons/playlist/repeat_all.svg" ) );
+    setIcon( deckIcon( value == REPEAT_ONE ? RedesignIcons::IconRepeatOne
+                                           : RedesignIcons::IconRepeat ) );
 }
 
-void AspectRatioComboBox::updateRatios()
+AspectRatioBadge::AspectRatioBadge( intf_thread_t *_p_intf )
+    : p_intf( _p_intf ), p_vout( NULL )
 {
-    /* Clear the list before updating */
-    clear();
-    vlc_value_t val_list, text_list;
-    vout_thread_t* p_vout = THEMIM->getVout();
+    setProperty( "role", "deck" );
+    setIcon( deckIcon( RedesignIcons::IconAspectRatio ) );
+    setToolButtonStyle( Qt::ToolButtonIconOnly );
+    setAccessibleName( qtr( "Aspect ratio" ) );
+    /* checked: the accent glyph while a ratio is forced */
+    setCheckable( true );
+    menu = new QMenu( this );
+    connect( menu, &QMenu::triggered, this, &AspectRatioBadge::choose );
+    /* opened from clicked (no menu arrow; Space and Enter open it too),
+     * open while it shows */
+    connect( this, &QToolButton::clicked, this, [this]() {
+        setChecked( property( "on" ).toBool() );
+        setStyleProperty( this, "open", true );
+        /* a toolbar rebuild (a posted event, run inside exec) can delete
+         * the badge while its menu is open */
+        QPointer<AspectRatioBadge> self( this );
+        menu->exec( popupPos( this, menu->sizeHint() ) );
+        if( self )
+            setStyleProperty( this, "open", false );
+    } );
+    connect( THEMIM->getIM(), &InputManager::voutChanged, this, &AspectRatioBadge::setVout );
+    setVout();
+}
 
+AspectRatioBadge::~AspectRatioBadge()
+{
+    if( p_vout )
+    {
+        /* returns once no callback runs: none queues to us after it */
+        var_DelCallback( p_vout, "aspect-ratio", AspectCB, this );
+        vlc_object_release( p_vout );
+    }
+}
+
+/* vout thread: only a queued call to the Qt thread (a hotkey changed it) */
+int AspectRatioBadge::AspectCB( vlc_object_t *, const char *, vlc_value_t,
+                                vlc_value_t, void *data )
+{
+    QMetaObject::invokeMethod( static_cast<AspectRatioBadge *>( data ), "updateRatios",
+                               Qt::QueuedConnection );
+    return VLC_SUCCESS;
+}
+
+void AspectRatioBadge::setVout()
+{
+    vout_thread_t *p_new = THEMIM->getVout();   /* held */
+    if( p_new != p_vout )
+    {
+        if( p_vout )
+        {
+            var_DelCallback( p_vout, "aspect-ratio", AspectCB, this );
+            vlc_object_release( p_vout );
+        }
+        p_vout = p_new;
+        if( p_vout )
+            var_AddCallback( p_vout, "aspect-ratio", AspectCB, this );
+    }
+    else if( p_new )
+        vlc_object_release( p_new );
+    updateRatios();
+}
+
+/* The playing video's own ratio, as the nearest of the choices' names
+ * ("16:9") or else as "2.00:1"; empty while its size is unknown.
+ * shortcut: the size the demuxer reported to the item, so a stream that
+ * only the decoder sizes shows "Default"; take the vout's format once 3.0
+ * exposes it to the interface. */
+static QString pictureRatio( intf_thread_t *p_intf, const vlc_value_t &val_list )
+{
+    video_format_t v;
+    if( !currentVideoFormat( p_intf, &v ) )
+        return QString();
+    const unsigned w = v.i_visible_width ? v.i_visible_width : v.i_width;
+    const unsigned h = v.i_visible_height ? v.i_visible_height : v.i_height;
+    double ratio = 0.;
+    if( w && h )
+        ratio = (double)w * ( v.i_sar_num ? v.i_sar_num : 1 )
+              / ( (double)h * ( v.i_sar_den ? v.i_sar_den : 1 ) );
+    if( ratio <= 0. )
+        return QString();
+
+    /* the choices are "num:den" ("16:9", "2.35:1") */
+    QString best;
+    double bestError = .02;  /* within 2 % */
+    for( int i = 0; i < val_list.p_list->i_count; i++ )
+    {
+        const QStringList parts = qfu( val_list.p_list->p_values[i].psz_string ).split( ':' );
+        if( parts.count() != 2 || parts[1].toDouble() <= 0. )
+            continue;
+        const double error = fabs( parts[0].toDouble() / parts[1].toDouble() / ratio - 1. );
+        if( error < bestError )
+        {
+            bestError = error;
+            best = parts.join( ':' );
+        }
+    }
+    return best.isEmpty() ? QString( "%1:1" ).arg( ratio, 0, 'f', 2 ) : best;
+}
+
+void AspectRatioBadge::updateRatios()
+{
+    menu->clear();
     /* Disable if there is no vout */
     if( p_vout == NULL )
     {
-        addItem( qtr("Aspect Ratio") );
+        setText( qtr( "Default" ) );
+        setToolTip( qtr( "Aspect ratio" ) );
+        setProperty( "on", false );
+        setChecked( false );
         setDisabled( true );
         return;
     }
 
+    vlc_value_t val_list, text_list;
+    char *current = var_GetString( p_vout, "aspect-ratio" );
+    /* a value that is not a choice (--aspect-ratio) shows as it is */
+    setText( EMPTY_STR( current ) ? qtr( "Default" ) : qfu( current ) );
     var_Change( p_vout, "aspect-ratio", VLC_VAR_GETCHOICES, &val_list, &text_list );
+    /* Default: the picture's own ratio, when its size is known */
+    if( EMPTY_STR( current ) )
+    {
+        const QString own = pictureRatio( p_intf, val_list );
+        if( !own.isEmpty() )
+            setText( own );
+    }
     for( int i = 0; i < val_list.p_list->i_count; i++ )
-        addItem( qfu( text_list.p_list->p_values[i].psz_string ),
-                 QString( val_list.p_list->p_values[i].psz_string ) );
-    setEnabled( true );
+    {
+        const char *value = val_list.p_list->p_values[i].psz_string;
+        QAction *action = menu->addAction( qfu( text_list.p_list->p_values[i].psz_string ) );
+        action->setData( qfu( value ) );
+        action->setCheckable( true );
+        if( current && !strcmp( value, current ) )
+        {
+            action->setChecked( true );
+            /* the "" choice is "Default": the picture's ratio stays */
+            if( *current )
+                setText( action->text() );
+        }
+    }
     var_FreeList( &val_list, &text_list );
-    vlc_object_release( p_vout );
+    setProperty( "on", !EMPTY_STR( current ) );
+    setChecked( !EMPTY_STR( current ) );
+    free( current );
+    setToolTip( qtr( "Aspect ratio: %1" ).arg( text() ) );
+    setEnabled( true );
 }
 
-void AspectRatioComboBox::updateAspectRatio( int x )
+void AspectRatioBadge::choose( QAction *action )
 {
-    vout_thread_t* p_vout = THEMIM->getVout();
-    if( p_vout && x >= 0 )
-    {
-        var_SetString( p_vout, "aspect-ratio", qtu( itemData(x).toString() ) );
-    }
     if( p_vout )
-        vlc_object_release( p_vout );
+        var_SetString( p_vout, "aspect-ratio", qtu( action->data().toString() ) );
 }
 

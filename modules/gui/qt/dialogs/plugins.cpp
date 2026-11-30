@@ -33,11 +33,13 @@
 #include "managers/addons_manager.hpp"
 #include "util/animators.hpp"
 #include "util/imagehelper.hpp"
+#include "util/theme.hpp"
 
 #include <cassert>
 
 #include <vlc_modules.h>
 
+#include <QFontInfo>
 #include <QTreeWidget>
 #include <QStringList>
 #include <QTabWidget>
@@ -369,7 +371,6 @@ AddonsTab::AddonsTab( intf_thread_t *p_intf_ ) : QVLCFrame( p_intf_ )
     button->setToolButtonStyle( Qt::ToolButtonTextBesideIcon );\
     button->setIconSize( QSize( 32, 32 ) );\
     button->setSizePolicy(QSizePolicy::MinimumExpanding,QSizePolicy::Maximum) ;\
-    button->setMinimumSize( 32, 32 );\
     button->setAutoRaise( true );\
     button->setCheckable( true );\
     if ( numb == -1 ) button->setChecked( true );\
@@ -427,7 +428,8 @@ AddonsTab::AddonsTab( intf_thread_t *p_intf_ ) : QVLCFrame( p_intf_ )
 
     QPushButton *reposyncButton = new QPushButton( QIcon( ":/update.svg" ),
                                               qtr("Find more addons online") );
-    reposyncButton->setSizePolicy( QSizePolicy::Ignored, QSizePolicy::Preferred );
+    /* never narrower than its label, like the category buttons above */
+    reposyncButton->setSizePolicy( QSizePolicy::Minimum, QSizePolicy::Preferred );
     switchStack->insertWidget( ONLYLOCALADDONS, reposyncButton );
     switchStack->setCurrentIndex( ONLYLOCALADDONS );
     connect( reposyncButton, &QPushButton::clicked, this, &AddonsTab::reposync );
@@ -950,23 +952,18 @@ QColor AddonsListModel::getColorByAddonType( int i_type )
     switch( i_type )
     {
     case ADDON_EXTENSION:
-        color = QColor(0xDB, 0xC5, 0x40);
-        break;
     case ADDON_PLAYLIST_PARSER:
-        color = QColor(0x36, 0xBB, 0x59);
-        break;
     case ADDON_SERVICE_DISCOVERY:
-        color = QColor(0xDB, 0x52, 0x40);
-        break;
     case ADDON_SKIN2:
-        color = QColor(0x8B, 0xD6, 0xFC);
-        break;
     case ADDON_INTERFACE:
-        color = QColor(0x00, 0x13, 0x85);
-        break;
     case ADDON_META:
-        color = QColor(0xCD, 0x23, 0xBF);
+    {
+        /* one hue per type, spread around the accent's at its tint alpha */
+        const QColor tint = Theme::instance()->color( Theme::AccentTint14 );
+        color = QColor::fromHsv( ( tint.hue() + 360 * i_type / ADDON_OTHER ) % 360,
+                                 tint.saturation(), tint.value(), tint.alpha() );
         break;
+    }
     case ADDON_PLUGIN:
     case ADDON_UNKNOWN:
     case ADDON_OTHER:
@@ -1177,12 +1174,11 @@ void AddonItemDelegate::paint( QPainter *painter,
                            statusMargins.top() + statusMargins.bottom() );
         QPainterPath path;
         path.addRoundedRect( statusRect, 2.0, 2.0 );
-        painter->fillPath( path, QColor( Qt::green ).darker( 125 ) );
-        painter->setPen( Qt::white );
-        painter->drawText(
+        painter->fillPath( path, Theme::instance()->color( Theme::Accent ) );
+        Theme::drawGrayText( painter,
             statusRect.adjusted( statusMargins.left(), statusMargins.top(),
                                  -statusMargins.right(), -statusMargins.bottom() ),
-            qtr("Installed") );
+            Qt::AlignLeft | Qt::AlignTop, qtr("Installed"), Theme::instance()->color( Theme::OnAccent ) );
         painter->restore();
     }
 
@@ -1245,7 +1241,7 @@ void AddonItemDelegate::paint( QPainter *painter,
         {
             painter->save();
             painter->setCompositionMode( QPainter::CompositionMode_SourceOver );
-            painter->fillRect( newopt.rect, QColor( 255, 255, 255, 128 ) );
+            painter->fillRect( newopt.rect, Theme::instance()->color( Theme::Glass ) );
             if ( animator && index.isValid() )
             {
                 animator->setIndex( index );
@@ -1390,7 +1386,7 @@ ExtensionInfoDialog::ExtensionInfoDialog( const QModelIndex &index,
     QLabel *label = new QLabel( index.data(Qt::DisplayRole).toString(), this );
     QFont font = label->font();
     font.setBold( true );
-    font.setPointSizeF( font.pointSizeF() * 1.3f );
+    font.setPointSizeF( QFontInfo( font ).pointSizeF() * 1.3f );
     label->setFont( font );
     layout->addWidget( label, 0, 0, 1, -1 );
 
@@ -1474,7 +1470,7 @@ AddonInfoDialog::AddonInfoDialog( const QModelIndex &index,
     label = new QLabel( index.data(Qt::DisplayRole).toString(), this );
     QFont font = label->font();
     font.setBold( true );
-    font.setPointSizeF( font.pointSizeF() * 1.3f );
+    font.setPointSizeF( QFontInfo( font ).pointSizeF() * 1.3f );
     label->setFont( font );
     layout->addWidget( label, 0, 0, 1, -1 );
 
